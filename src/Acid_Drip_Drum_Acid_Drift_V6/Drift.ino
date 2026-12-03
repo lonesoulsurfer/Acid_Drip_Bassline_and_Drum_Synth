@@ -1,25 +1,10 @@
 // =====================================================================
 // Drift.ino — the DRIFT (channel 2) synth voice.
 // =====================================================================
-// Moved here from BeatMachine2.ino. It was already a standalone function
-// there, but it lived inside the drum machine's tab purely for historical
-// reasons: DRIFT used to be synthesized inline in bmFillDrumBuffer() and
-// share GP2 with the drums, then briefly moved to core 0 / GP15 to run
-// alongside acid there — moved back to GP2 / core 1 since (see below), so
-// this file now just holds the one shared render function, independent of
-// either core's tab.
-//
-// DRIFT lives on GP2 / core 1 (BeatMachine2.ino's bmFillDrumBufferTo()),
-// additively summed with drums there, for the whole session, always. It
-// briefly rendered on GP15 / core 0 alongside acid instead, summed
-// digitally in software — that made acid+DRIFT simultaneously audible, but
-// there's a PHYSICAL mix pot on the PCB that blends GP15 and GP2 at a
-// shared analog audio node, and that pot had nothing left to do once both
-// engines were already combined in software on the same output before
-// ever reaching it. Moving DRIFT back to GP2 (its original home) restores
-// the pot as the real, continuously-variable acid/DRIFT balance control —
-// see the DRIFT OUTPUT comment in the main sketch, near ch2SynthMode's
-// declaration, for the full reasoning.
+// The 16 engines (SND1 + SND2), each with a per-engine AMOUNT, a level
+// match across engines (CH2_LVL_Q8), echo and reverb. Renders on GP2 /
+// core 1 inside BeatMachine2.ino's bmFillDrumBufferTo(), summed with the
+// drums and KEYS; the PCB's mix pot blends that with acid on GP15.
 //
 // CORE OWNERSHIP — the one rule that matters here.
 // The echo and reverb state inside ch2RenderSample() is function-local
@@ -69,7 +54,9 @@ extern volatile uint32_t ch2ArpgPhase;        // ARPG: its own phase accumulator
 extern volatile uint8_t  ch2ArpgStep;         // ARPG: which of the 3 ratios is current (0-2)
 extern volatile uint16_t ch2ArpgCtr;         // ARPG: samples remaining at the current step
 extern volatile uint16_t ch2GongIdx;          // GONG: independent FM-index decay (own multiplier, not ch2EnvM)
-extern volatile uint32_t ch2NoiseLfsr;        // NOIZ: xorshift32 noise state
+extern volatile uint32_t ch2NoiseLfsr;        // xorshift32 noise state (PLUK excitation seed)
+extern volatile uint16_t ch2KsDelayQ8;        // PLUK: string period in samples, Q8 (core 0 writes)
+extern volatile bool     ch2KsPluck;          // PLUK: core 0 raises on trigger, core 1 builds the excitation
 extern volatile int16_t  ch2NoiseLp;          // NOIZ: one-pole lowpass state
 extern volatile uint32_t ch2NoisePhase;       // NOIZ: pitched LFSR clock accumulator
 extern volatile uint32_t ch2VowP1;            // VOWEL: formant-1 phase (absolute Hz)
@@ -115,6 +102,33 @@ extern volatile uint32_t ch2GatePhase;        // GATE: free-running chop phase
 // quieter 128 ≈ -6dB, 96 ≈ -8.5dB.
 #define CH2_OUT_LEVEL_Q8  240
 
+// PER-ENGINE LEVEL MATCH (Dec 2026). Measured on the host (A-weighted RMS of
+// an 8-note line, decay mid, echo/verb off) the 16 engines spread over ~12 dB
+// — PLUK and VOWEL ~9 dB down, PWM 3 dB up, CRUSH/SAW/VOWEL falling as AMT
+// rises — so swapping sounds live jumped in level. Each engine gets a Q8 gain
+// at AMT 0 / 64 / 128 / 192 / 255 (blended in between) that lands it on the common
+// level (-17 dB here). Boosts are capped at +9.5 dB (PLUK's attack then leans
+// on the soft clip a little — by design, it's a pluck). Applied before echo/
+// verb/soft-clip, so those behave the same for every engine.
+static const int16_t __not_in_flash("audiotables") CH2_LVL_Q8[16][5] = {
+  { 257,  289,  319,  330,  322},   //  0 SUBSIN
+  { 243,  244,  245,  245,  246},   //  1 DTSQR
+  { 257,  257,  257,  253,  228},   //  2 FMBEL
+  { 257,  325,  338,  260,  197},   //  3 RINGM
+  { 257,  257,  257,  256,  256},   //  4 CLICK
+  { 257,  245,  231,  229,  254},   //  5 FOLDR
+  { 177,  169,  169,  174,  191},   //  6 PWM
+  { 360,  362,  364,  367,  368},   //  7 UNISN
+  { 282,  325,  371,  410,  440},   //  8 SAW
+  { 325,  324,  322,  315,  306},   //  9 SUBDIV
+  { 764,  764,  764,  764,  764},   // 10 PLUK
+  { 604,  688,  751,  764,  764},   // 11 VOWEL
+  { 257,  256,  256,  250,  228},   // 12 ARPG
+  { 254,  251,  250,  253,  252},   // 13 GONG
+  { 254,  273,  528,  764,  764},   // 14 CRUSH
+  { 257,  272,  296,  315,  332},   // 15 GATE
+};
+
 // ── CH2 (DRIFT) sample render ──────────────────────────────────────
 // Extracted from bmFillDrumBufferTo() as a standalone function. Returns
 // one sample (post echo/verb/softclip/DRIFT output-trim). Reads the ch2*
@@ -132,6 +146,18 @@ extern volatile uint32_t ch2GatePhase;        // GATE: free-running chop phase
 // GP2 deadline and the ring buffer underruns. updateAudio() carries this
 // same attribute for exactly this reason; see the note there.
 int32_t __not_in_flash_func(ch2RenderSample)(){
+  // AMT, smoothed per sample (~4 ms). It changes at control rate (256 Hz) from
+  // the pot, REC playback and SWEL; used raw, every change was a small step in
+  // the waveform = zipper/crackle while turning (SAW detune, RING mix, PLUK
+  // tone, VOWEL formants...). Stage-based uses (FOLDR drive, CRUSH bits)
+  // still step, by design, but no longer chatter thanks to pot hysteresis.
+  static uint16_t ch2AmtQ8 = 128u << 8;
+  // (Dec 2026: ~4 ms -> ~16 ms, >>6 -> >>8. A REC take starting, or recorded
+  //  motion looping back to its start, jumps AMT in one go — at 4 ms that
+  //  still clicked; 16 ms rounds it off and is still instant to the hand.)
+  ch2AmtQ8 = (uint16_t)(ch2AmtQ8 + ((((int32_t)ch2Amount << 8) - (int32_t)ch2AmtQ8) >> 8));
+  const uint8_t ch2AmtS = (uint8_t)(ch2AmtQ8 >> 8);
+
   int32_t mix = 0;
       // Second synth voice — 8 selectable engines (ch2Sound), all built on
       // the same single phase-accumulator + decay-envelope skeleton so
@@ -141,13 +167,13 @@ int32_t __not_in_flash_func(ch2RenderSample)(){
       if(ch2Env){
         int16_t s16 = 0;
         switch(ch2Sound){
-          case 0: {  // SUBSIN — sub sine + ch2Amount-blended octave-up sine.
+          case 0: {  // SUBSIN — sub sine + ch2AmtS-blended octave-up sine.
                      // Blend caps at 50/50 (>>9, not >>8) on purpose: the
                      // engine is called SUB — the octave adds shimmer on
                      // top of the foundation, it never replaces it.
             int16_t v1 = (int16_t)sinetable[ch2Phase >> 24] - 128;
             int16_t v2 = (int16_t)sinetable[(uint32_t)(ch2Phase << 1) >> 24] - 128;
-            s16 = (int16_t)(v1 + (((int32_t)(v2 - v1) * ch2Amount) >> 9));
+            s16 = (int16_t)(v1 + (((int32_t)(v2 - v1) * ch2AmtS) >> 9));
             break;
           }
           case 1: {  // DTSQR — TWO detuned squares (root + ratio'd second
@@ -172,29 +198,35 @@ int32_t __not_in_flash_func(ch2RenderSample)(){
             break;
           }
           case 2: {  // FMBEL — 2-op FM bell: sine carrier, sine modulator at a
-                     // fixed 3.5:1 ratio, index scaled by ch2Amount and by
+                     // fixed 3.5:1 ratio, index scaled by ch2AmtS and by
                      // the envelope itself so it brightens on attack and
                      // mellows into the tail — classic FM-bell behaviour.
             uint32_t modPhase = (uint32_t)(((uint64_t)ch2Phase * 7ULL) >> 1);  // x3.5
             int16_t  modS     = (int16_t)sinetable[modPhase >> 24] - 128;
-            uint8_t  idxShift = 8 + (ch2Amount >> 5);  // amount 0..255 -> shift 8..15
-            uint32_t carrierPhase = ch2Phase + (((int32_t)modS * (ch2Env >> 8)) << idxShift);
+            // Index CONTINUOUS in AMT (Dec 2026). It was 8 + (AMT >> 5): the FM
+            // depth DOUBLED at each of 8 steps, so sweeping AMT — or playing a
+            // recorded sweep — lurched through 8 distinct timbres. Same range
+            // (x2^8 .. ~x2^15), now interpolated between the doublings.
+            const uint32_t xI   = (uint32_t)ch2AmtS * 7u;                // 0..1785
+            const uint32_t base = 1u << (8 + (xI >> 8));                 // 2^8 .. 2^14
+            const int32_t  mult = (int32_t)(base + ((base * (xI & 255u)) >> 8));   // .. ~2^15
+            uint32_t carrierPhase = ch2Phase + (uint32_t)(((int32_t)modS * (ch2Env >> 8)) * mult);
             s16 = (int16_t)sinetable[carrierPhase >> 24] - 128;
             break;
           }
           case 3: {  // RINGM — ring mod: sine carrier x square at an
                      // inharmonic ~2.8:1 ratio for a clangy/cowbell-ish
-                     // metallic tone. ch2Amount is wet/dry, plain sine (0)
+                     // metallic tone. ch2AmtS is wet/dry, plain sine (0)
                      // up to full clang (255).
             uint32_t ringPhase = (uint32_t)(((uint64_t)ch2Phase * 179ULL) >> 6);  // x~2.797
             int16_t  carrier   = (int16_t)sinetable[ch2Phase >> 24] - 128;
             int16_t  ring      = (ringPhase < 0x80000000UL) ? carrier : (int16_t)(-carrier);
-            s16 = (int16_t)(carrier + (((int32_t)(ring - carrier) * ch2Amount) >> 8));
+            s16 = (int16_t)(carrier + (((int32_t)(ring - carrier) * ch2AmtS) >> 8));
             break;
           }
           case 4: {  // CLICK — sub sine plus a short noise-burst attack
                      // transient (ch2ClickCount samples, length set at
-                     // trigger from ch2Amount).
+                     // trigger from ch2AmtS).
             s16 = (int16_t)sinetable[ch2Phase >> 24] - 128;
             if(ch2ClickCount){
               int16_t n = (int16_t)noisetable[ch2NoiseIdx & 63] - 128;
@@ -206,23 +238,25 @@ int32_t __not_in_flash_func(ch2RenderSample)(){
           }
           case 5: {  // FOLDR — wavefolded sine: drive it past full-scale,
                      // then fold back in, adding odd harmonics/growl.
-                     // ch2Amount sets the drive amount (1x..8x).
+                     // ch2AmtS sets the drive amount (1x..8x).
             int32_t base  = (int16_t)sinetable[ch2Phase >> 24] - 128;
-            int32_t drive = 1 + (ch2Amount >> 5);  // 1..8
-            int32_t d     = base * drive;
+            // Drive CONTINUOUS (Dec 2026): it was 1 + (AMT >> 5), whole steps 1..8,
+            // so a sweep (or a recorded one) jumped between 8 fold patterns.
+            int32_t driveQ8 = 256 + (int32_t)ch2AmtS * 7;    // 1x .. ~8x
+            int32_t d     = (base * driveQ8) >> 8;
             while(d >  127) d =  254 - d;
             // Reflection around -128 is -256 - d. The previous -258 - d
             // had a FIXED POINT at d = -129 (maps to itself, still below
             // the exit threshold) — an infinite loop that hard-locked
             // core 1 (audio + display dead, no watchdog) whenever
             // base*drive hit exactly -129, e.g. sine value -43 at
-            // drive 3 (ch2Amount 64-95). Reachable every cycle at that
+            // drive 3 (ch2AmtS 64-95). Reachable every cycle at that
             // pot position.
             while(d < -128) d = -256 - d;
             s16 = (int16_t)d;
             break;
           }
-          case 6: {  // PWM — envelope-swept duty. ch2Amount sets the base
+          case 6: {  // PWM — envelope-swept duty. ch2AmtS sets the base
                      // width (~12%..~62%); the envelope adds up to ~25%
                      // on top, so every pulse opens wide at the attack
                      // and narrows as it decays — the movement that makes
@@ -231,7 +265,7 @@ int32_t __not_in_flash_func(ch2RenderSample)(){
                      // above 50% mirrors below, so extremes just thin
                      // out symmetrically. No uint32 overflow: max thresh
                      // 0x9F800000 + 0x3FFF0000 < 2^32.
-            uint32_t thresh = 0x20000000UL + ((uint32_t)ch2Amount << 23)
+            uint32_t thresh = 0x20000000UL + ((uint32_t)ch2AmtS << 23)
                             + ((uint32_t)(ch2Env >> 2) << 16);
             s16 = (ch2Phase < thresh) ? 127 : -128;
             break;
@@ -250,11 +284,11 @@ int32_t __not_in_flash_func(ch2RenderSample)(){
           }
           // ── SND2 (engines 8-15) — see CH2_SND_NAMES for the full index
           // reference. Same skeleton as 0-7 above: phase accumulator +
-          // shared decay envelope, ch2Amount as the one live character
+          // shared decay envelope, ch2AmtS as the one live character
           // knob. New persistent state, where an engine needed it, is
           // declared at the top of this file and reset in
           // triggerCh2Pulse() — see that reset block for the full list.
-          case 8: {  // SAW — two ramps summed. ch2Amount now sets the DETUNE
+          case 8: {  // SAW — two ramps summed. ch2AmtS now sets the DETUNE
                      // SPREAD directly (0 to ~50 cents) at a fixed 50/50
                      // blend, which is what the WDTH label always promised.
                      //
@@ -262,7 +296,7 @@ int32_t __not_in_flash_func(ch2RenderSample)(){
                      // spread came from ch2DetuneRatioQ16 — derived from
                      // ch2DetuneCents, which the RES pot only writes while
                      // engines 1 or 7 (DTSQR/UNISN) are selected. On SAW the
-                     // RES pot drives ch2Amount instead, so the detune was
+                     // RES pot drives ch2AmtS instead, so the detune was
                      // frozen at whatever was last dialled on a DIFFERENT
                      // engine (18 cents from boot). Invisible hidden state
                      // deciding how the engine sounds.
@@ -274,8 +308,8 @@ int32_t __not_in_flash_func(ch2RenderSample)(){
                      // offset because a short note ends before slow beating
                      // develops; here the offset arrives WITH the detune, so
                      // both effects grow together off one knob.
-            uint32_t detR   = 65536UL + (((uint32_t)ch2Amount * 1893UL) >> 8);
-            uint32_t offset = (uint32_t)ch2Amount << 22;      // 0 .. ~1/4 cycle
+            uint32_t detR   = 65536UL + (((uint32_t)ch2AmtS * 1893UL) >> 8);
+            uint32_t offset = (uint32_t)ch2AmtS << 22;      // 0 .. ~1/4 cycle
             uint32_t phase2 = (uint32_t)(((uint64_t)ch2Phase * detR) >> 16) + offset;
             int16_t v1 = (int16_t)(ch2Phase >> 24) - 128;
             int16_t v2 = (int16_t)(phase2   >> 24) - 128;
@@ -291,7 +325,7 @@ int32_t __not_in_flash_func(ch2RenderSample)(){
                      // this one bit of persistent state.
                      //
                      // The sub is the FOUNDATION and is always present;
-                     // ch2Amount adds the root square on top (octaver-pedal
+                     // ch2AmtS adds the root square on top (octaver-pedal
                      // stack), it does NOT crossfade to it. The previous
                      // version blended a sine against the sub, which meant
                      // amount=0 was a bare sine — measurably IDENTICAL to
@@ -307,74 +341,69 @@ int32_t __not_in_flash_func(ch2RenderSample)(){
             if (ch2Phase < ch2PhaseInc) ch2SubDivFlip ^= 1;
             int16_t sub  = ch2SubDivFlip ? 92 : -92;
             int16_t root = (ch2Phase < 0x80000000UL) ? 72 : -72;
-            s16 = (int16_t)(sub + (((int32_t)root * ch2Amount) >> 9));
+            s16 = (int16_t)(sub + (((int32_t)root * ch2AmtS) >> 9));
             break;
           }
-          case 10: {  // NOIZ — enveloped noise, no tonal component.
+          case 10: {  // PLUK — Karplus-Strong plucked string (replaced NOIZ).
+                      // A burst of filtered noise circulates in a delay line
+                      // one period long; a 2-tap average in the loop damps
+                      // the highs each pass, so it decays like a real string
+                      // (bright attack, mellow tail, higher notes die faster).
+                      // ch2AmtS (RES pot, "TONE") = how bright the pluck is,
+                      // soft thumb -> hard pick; it shapes the excitation
+                      // only, so it can never detune the string.
                       //
-                      // The old version stepped through noisetable[64] and
-                      // masked with &63, which is a 64-SAMPLE LOOP: measured
-                      // autocorrelation at lag 64 was 0.98, i.e. it was a
-                      // periodic ~256Hz buzz, not noise at all. It also
-                      // never read ch2Phase, so every note played back
-                      // identically — spectral centroid was 3814Hz whether
-                      // the note was 55Hz or 880Hz. Both are fixed here.
+                      // Tuning: fractional delay (Q8, linear interpolation)
+                      // minus the averager's half sample. Simulated within
+                      // 4 cents of target across the whole range; notes above
+                      // 1.6kHz are plucked an octave (or two) lower, because
+                      // a 6-8 sample loop can't hold pitch (they went up to
+                      // 170 cents flat). See triggerCh2Pulse().
                       //
-                      // xorshift32 gives a 2^32-1 period (never repeats
-                      // audibly) for three shifts and three XORs — cheaper
-                      // than a table read plus the index arithmetic it
-                      // replaces. The one-pole lowpass is the character
-                      // knob: ch2Amount opens it from dark rumble to open
-                      // hiss. k saturates at 8 because >>3 of a full-scale
-                      // delta is unity gain; past that it would overshoot.
-                      // PITCH comes from the LFSR CLOCK RATE, not from the
-                      // filter. Holding each random value for a note-derived
-                      // number of samples is how the SID and NES noise
-                      // channels work, and it's the only way noise reads as
-                      // pitched: white noise filtered a bit brighter still
-                      // sounds like the same white noise.
-                      //
-                      // The first attempt nudged the filter cutoff by
-                      // ch2PhaseInc>>25 instead. That was far too weak —
-                      // over a 55-220Hz octave it moved one step of an
-                      // eight-step filter, and since k is capped at 8 the
-                      // cap swallowed it completely at high ch2Amount.
-                      // Measured centroid across 55-880Hz: x1.00 spread at
-                      // amount 255, i.e. the OCT pot did literally nothing.
-                      // Clocking gives x2.1-x3.5 instead.
-                      //
-                      // 16x the note rate keeps the clock inside the audio
-                      // band across the useful range (55Hz note -> 880Hz
-                      // clock, 440Hz -> 7kHz). Above a 1024Hz note the <<4
-                      // would overflow 32 bits and wrap to a SMALL value,
-                      // making high notes suddenly dark — the guard clocks
-                      // every sample there instead, which is the correct
-                      // limit anyway (full-rate white noise).
-                      //
-                      // ch2Amount stays on the colour filter, so the two
-                      // controls now own one axis each: OCT sets the noise
-                      // pitch, RES sets its tone.
-            bool clk;
-            if (ch2PhaseInc >= (1UL << 28)) {
-              clk = true;                                  // already at/above max clock
-            } else {
-              uint32_t prev = ch2NoisePhase;
-              ch2NoisePhase += (ch2PhaseInc << 4);         // 16x the note frequency
-              clk = (ch2NoisePhase < prev);                // wrapped -> new random value
-            }
-            if (clk) {
-              uint32_t r = ch2NoiseLfsr;
-              r ^= r << 13;  r ^= r >> 17;  r ^= r << 5;
+                      // All state is static here: single-core ownership,
+                      // same rule as echo/verb (see top of file). Core 0 only
+                      // writes ch2KsDelayQ8 then raises ch2KsPluck; the
+                      // excitation itself is built HERE, so core 0 never
+                      // touches the buffer this loop is reading.
+            static int16_t ksBuf[256];      // 256 = uint8_t index wrap, never change
+            static uint8_t ksW = 0;
+            static int32_t ksPrev = 0, ksDc = 0;
+            uint16_t dq = ch2KsDelayQ8;
+            uint8_t  di = (uint8_t)(dq >> 8), fr = (uint8_t)dq;
+            if (ch2KsPluck) {
+              ch2KsPluck = false;
+              uint32_t r  = ch2NoiseLfsr | 1;
+              int32_t  lp = 0;
+              int32_t  k  = 24 + (((int32_t)ch2AmtS * 232) >> 8);   // excitation brightness
+              int32_t  rt = 0; while ((rt + 1) * (rt + 1) <= k) rt++;  // isqrt(k), <=16 iterations
+              int32_t  g  = 3029 / rt;                                   // make-up: dark plucks as loud as bright
+              for (uint16_t i = 0; i < 256; i++) {
+                r ^= r << 13; r ^= r >> 17; r ^= r << 5;
+                int32_t raw = (int32_t)(int8_t)(r >> 24) << 6;            // Q6, +-8128
+                lp += ((raw - lp) * k) >> 8;
+                ksBuf[i] = (int16_t)constrain((lp * g) >> 8, (int32_t)-8128, (int32_t)8128);
+              }
               ch2NoiseLfsr = r;
+              ksW = 0; ksPrev = 0;
+              // Remove DC from the part that actually circulates (the di+2
+              // samples behind the write index) — a KS loop preserves DC.
+              int32_t sum = 0;
+              for (uint16_t j = 0; j < (uint16_t)di + 2; j++) sum += ksBuf[(uint8_t)(255 - j)];
+              int32_t m = sum / ((int32_t)di + 2);
+              for (uint16_t i = 0; i < 256; i++) ksBuf[i] = (int16_t)(ksBuf[i] - m);
             }
-            int16_t raw = (int16_t)((ch2NoiseLfsr >> 8) & 0xFF) - 128;
-            uint8_t k = (uint8_t)(1 + (ch2Amount >> 5));   // 1..8, 8 = unity (no overshoot)
-            ch2NoiseLp = (int16_t)(ch2NoiseLp +
-                          ((((int32_t)raw - ch2NoiseLp) * k) >> 3));
-            s16 = ch2NoiseLp;
+            uint8_t r0 = (uint8_t)(ksW - di), r1 = (uint8_t)(r0 - 1);
+            int32_t a = ksBuf[r0], b = ksBuf[r1];
+            int32_t v = a + (((b - a) * (int32_t)fr + 128) >> 8);   // fractional delay
+            int32_t y = (v + ksPrev + 1) >> 1;                     // loop damping (+0.5 sample)
+            ksPrev = v;
+            y = (y * 65405 + 32768) >> 16;                         // loop gain ~0.998
+            ksBuf[ksW++] = (int16_t)y;
+            ksDc += (y - ksDc) >> 8;                               // ~10Hz DC blocker on the output only
+            s16 = (int16_t)((y - ksDc + 32) >> 6);
             break;
           }
-          case 11: {  // VOWEL — true formant synthesis. ch2Amount crossfades
+          case 11: {  // VOWEL — true formant synthesis. ch2AmtS crossfades
                       // "ah" (F1 700Hz, F2 1150Hz) to "ee" (F1 300, F2 2300).
                       //
                       // The formants are FIXED IN HERTZ, which is the whole
@@ -401,8 +430,8 @@ int32_t __not_in_flash_func(ch2RenderSample)(){
                       // 64-bit multiplies. 262144 = 2^32 / AUDIO_RATE, so
                       // "Hz * 262144" is the phase increment for that Hz.
             if (ch2Phase < ch2PhaseInc) { ch2VowP1 = 0; ch2VowP2 = 0; }
-            uint16_t f1 = (uint16_t)(700  - (((uint32_t)400  * ch2Amount) >> 8));
-            uint16_t f2 = (uint16_t)(1150 + (((uint32_t)1150 * ch2Amount) >> 8));
+            uint16_t f1 = (uint16_t)(700  - (((uint32_t)400  * ch2AmtS) >> 8));
+            uint16_t f2 = (uint16_t)(1150 + (((uint32_t)1150 * ch2AmtS) >> 8));
             ch2VowP1 += (uint32_t)f1 * 262144UL;
             ch2VowP2 += (uint32_t)f2 * 262144UL;
             uint8_t ramp = (uint8_t)(255 - (ch2Phase >> 24));   // resonance decay per period
@@ -416,7 +445,7 @@ int32_t __not_in_flash_func(ch2RenderSample)(){
           }
           case 12: {  // ARPG — internal chiptune arpeggio: cycles the
                       // EFFECTIVE pitch through {root, +~7 semi, +12 semi}
-                      // (Q8 ratios 256/384/512) every N samples, ch2Amount
+                      // (Q8 ratios 256/384/512) every N samples, ch2AmtS
                       // sets N (arpeggio speed). Uses its OWN phase
                       // accumulator (ch2ArpgPhase) rather than the shared
                       // ch2Phase — the shared one always advances at the
@@ -431,7 +460,7 @@ int32_t __not_in_flash_func(ch2RenderSample)(){
                       // ch2ArpgStep + ch2ArpgCtr) vs 0-3 for the others.
             static const uint16_t ARPG_RATIO_Q8[3] = {256, 384, 512};
             // Step length 128..2040 samples = 7.8..125 ms. The old
-            // "1 + (ch2Amount >> 3)" gave 1..32 samples — 0.06 to 1.95 ms
+            // "1 + (ch2AmtS >> 3)" gave 1..32 samples — 0.06 to 1.95 ms
             // per step, so a full 3-note cycle repeated at 170-5461 Hz.
             // That is AUDIO RATE: the ear heard a buzzy timbre, not an
             // arpeggio, at every knob position. A chiptune arp steps at
@@ -440,7 +469,7 @@ int32_t __not_in_flash_func(ch2RenderSample)(){
             // The counter is uint16_t because 2040 does not fit in a byte.
             if (ch2ArpgCtr == 0) {
               ch2ArpgStep = (uint8_t)((ch2ArpgStep + 1) % 3);
-              ch2ArpgCtr  = (uint16_t)(128 + ((((uint32_t)(255 - ch2Amount)) * 1920UL) >> 8));
+              ch2ArpgCtr  = (uint16_t)(128 + ((((uint32_t)(255 - ch2AmtS)) * 1920UL) >> 8));
             } else {
               ch2ArpgCtr--;
             }
@@ -476,12 +505,12 @@ int32_t __not_in_flash_func(ch2RenderSample)(){
             //    tail keeps a metallic edge instead of turning into a sine
             //    — the specific thing that made this feel like SUBSIN.
             //
-            // ch2Amount now sets the RATIO (3.6:1 clangy bell -> 7.1:1
+            // ch2AmtS now sets the RATIO (3.6:1 clangy bell -> 7.1:1
             // sheet metal) rather than the index, because the index is
             // envelope-driven above and no longer needs a knob. That also
             // gives GONG a character axis FMBEL doesn't have — FMBEL is a
             // fixed consonant 3.5:1 with a brightness knob.
-            uint16_t ratioQ5  = (uint16_t)(115 + (((uint32_t)112 * ch2Amount) >> 8));
+            uint16_t ratioQ5  = (uint16_t)(115 + (((uint32_t)112 * ch2AmtS) >> 8));
             uint32_t modPhase = (uint32_t)(((uint64_t)ch2Phase * ratioQ5) >> 5);
             int16_t  modS     = (int16_t)sinetable[modPhase >> 24] - 128;
             uint32_t carrierPhase = ch2Phase + (((int32_t)modS * (ch2GongIdx >> 8)) << 13);
@@ -493,10 +522,10 @@ int32_t __not_in_flash_func(ch2RenderSample)(){
           }
           case 14: {  // CRUSH — lo-fi on BOTH axes at once: sample-rate
                       // decimation (hold) and bit-depth reduction (mask).
-                      // ch2Amount drives them together, 8192Hz/7-bit up to
+                      // ch2AmtS drives them together, 8192Hz/7-bit up to
                       // ~500Hz/4-bit.
                       //
-                      // The old version held "1 + (ch2Amount >> 5)" samples,
+                      // The old version held "1 + (ch2AmtS >> 5)" samples,
                       // so at amount 0 it held exactly 1 — no decimation at
                       // all, i.e. a clean sine, measured at correlation 1.00
                       // with SUBSIN. Same dead-bottom-of-the-knob problem
@@ -508,9 +537,9 @@ int32_t __not_in_flash_func(ch2RenderSample)(){
                       // recognisable "crushed" character.
             if (ch2CrushCtr == 0) {
               int16_t v  = (int16_t)sinetable[ch2Phase >> 24] - 128;
-              uint8_t sh = (uint8_t)(1 + (ch2Amount >> 6));   // discard 1-4 low bits
+              uint8_t sh = (uint8_t)(1 + (ch2AmtS >> 6));   // discard 1-4 low bits
               ch2CrushHold = (int16_t)((v >> sh) << sh);
-              ch2CrushCtr  = (uint8_t)(2 + (ch2Amount >> 3)); // hold 2-33 samples
+              ch2CrushCtr  = (uint8_t)(2 + (ch2AmtS >> 3)); // hold 2-33 samples
             } else {
               ch2CrushCtr--;
             }
@@ -537,16 +566,27 @@ int32_t __not_in_flash_func(ch2RenderSample)(){
                       //
                       // 262144 = 2^32 / AUDIO_RATE, so "Hz * 262144" is the
                       // phase increment for that many Hz.
-            uint16_t rateHz = (uint16_t)(4 + (((uint32_t)36 * ch2Amount) >> 8));
+            uint16_t rateHz = (uint16_t)(4 + (((uint32_t)36 * ch2AmtS) >> 8));
             ch2GatePhase += (uint32_t)rateHz * 262144UL;
             int16_t base = (int16_t)sinetable[ch2Phase >> 24] - 128;
-            s16 = (ch2GatePhase & 0x80000000UL) ? base : 0;
+            // Open for the FIRST half of each chop cycle. It was the other way
+            // round, so every note began with the gate shut — at slow rates
+            // (low AMT) a note had decayed before it ever opened (measured
+            // ~-55 dB, i.e. silent) despite "GATE opens un-chopped" above.
+            s16 = (ch2GatePhase & 0x80000000UL) ? 0 : base;
             break;
           }
           default: s16 = (int16_t)sinetable[ch2Phase >> 24] - 128; break;
         }
         int8_t s = (int8_t)constrain((int32_t)s16, -128, 127);
         mix = (int32_t)(ch2Env >> 8) * s;
+        {  // per-engine level match (CH2_LVL_Q8), blended by AMT — shifts only, no divide
+          const int16_t* g = CH2_LVL_Q8[ch2Sound & 15];
+          const int32_t a = ch2AmtS;
+          const uint8_t seg = (uint8_t)(a >> 6);            // 0..3 (AMT 0-63, 64-127, 128-191, 192-255)
+          const int32_t gq = g[seg] + (((int32_t)(g[seg + 1] - g[seg]) * (a & 63)) >> 6);
+          mix = (mix * gq) >> 8;
+        }
         ch2Env = (uint16_t)(((uint32_t)ch2Env * ch2EnvM) >> 16);
         ch2Phase += ch2PhaseInc;
       }
