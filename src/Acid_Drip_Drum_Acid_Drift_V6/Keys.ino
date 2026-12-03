@@ -990,6 +990,12 @@ void kySlotApply(const KySlot& b) {
   if (kyMode) kyFullDirty = true;
 }
 
+// UNDO (main sketch, pads 7+8+1): like kyLiveGet, but the loop keeps its play state.
+void kyUndoGet(uint8_t* p) {
+  KySlot b; kySlotFill(b);
+  memcpy(p, &b, sizeof b);
+}
+
 // LIVE session (main sketch): KEYS sound + settings + loop, stored stopped.
 void kyLiveGet(uint8_t* p) {
   KySlot b; kySlotFill(b); b.playing = 0;

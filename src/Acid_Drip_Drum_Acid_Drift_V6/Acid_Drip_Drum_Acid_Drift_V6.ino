@@ -98,6 +98,9 @@ struct SessionBlock;
 // reference (patchFill/Apply, mixFill/Apply, filterFill/Apply, liveBuild, and
 // the drum/KEYS fill/apply in the other tabs) land above their definitions.
 struct Patch; struct MixSettings; struct FilterSettings; struct LiveBlock;
+struct Ch2SettingsX; struct Ch2AutoX; struct UndoSnap;
+// UNDO (pads 7+8+1) — defined after sessionService(), used earlier by the loads.
+void undoCapture(); void undoMark(); bool undoSwapDo();
 struct BmPatch; struct KySlot;
 #include <SPI.h>
 #include <Adafruit_GFX.h>
@@ -1221,6 +1224,8 @@ Sequencer seq = {
 // PATCH SAVE / LOAD  (EEPROM emulated in RP2040 flash)
 // =====================================================================
 #define NUM_SLOTS   4
+#define SLOT_OVL_UNDO   0xFE   // ui.slotOverlaySlot / bmSlotOverlaySlot: UNDO banner
+#define SLOT_OVL_NOUNDO 0xFD   //   "NOTHING TO UNDO"
 #define EEPROM_SIZE 4096  // 3840 -> 4096: + LIVE session block at 3784 (whole session restored at power-on).
                           // 2752 -> 3840: + 1028-byte DRIFT REC full-detail block at 2752 (Ch2AutoHiSave).
                           //   Max for the RP2040 EEPROM emulation is 4096 (one flash sector).
@@ -1632,7 +1637,7 @@ struct UI {
   bool     slotOverlay;       // true = show save/load banner
   uint8_t  slotOverlaySlot;   // slot number 0-3
   bool     slotOverlaySave;   // true=save, false=load
-  bool     slotOverlayEmpty;  // true=load of empty slot
+  bool     slotOverlayEmpty;  // true=load of empty slot  (slotOverlaySlot = SLOT_OVL_UNDO / _NOUNDO: UNDO banner)
   bool     slotOverlayCleared;// true=show "ACID SLOTS CLEARED" banner (core1-rendered)
   uint32_t slotOverlayMs;     // millis() when overlay was triggered
   uint8_t  slotProgress;      // 0-100, fill % during hold-to-save
@@ -2570,8 +2575,12 @@ void ch2AutoXFill(Ch2AutoX& x) {
 }
 // Call AFTER the legacy 16-step copy: if this save has no 4-bar block (older
 // firmware), the 16 steps it just loaded become a 1-bar recording.
+void ch2AutoXApply(const Ch2AutoX& x);
 void ch2AutoXLoad(uint8_t i) {
   Ch2AutoX x; EEPROM.get(CH2AUTOX_ADDR(i), x);
+  ch2AutoXApply(x);
+}
+void ch2AutoXApply(const Ch2AutoX& x) {
   ch2RecActive = 0;
   for (uint8_t L = 0; L < 3; L++) ch2TakeLen[L] = 0;
   if (x.valid == CH2AUTOX_VALID && (x.bars == 1 || x.bars == 2 || x.bars == 4)) {
@@ -3128,7 +3137,7 @@ void ch2PollLiveGestures() {
     // all — it's a plain tap-select page like ECHO/VERB, dispatched
     // through the ordinary ch2FuncApply path, no hold gesture of its own.)
     if (ch2FuncSel == 5 && ch2GestPad >= 0 && !ch2GestArmed) {
-      ch2LoadEucSlot((uint8_t)ch2GestPad);
+      undoCapture(); ch2LoadEucSlot((uint8_t)ch2GestPad); undoMark();
       ui.dirty = true; ui.valDirty = true; ui.barDirty = true;
     }
     if (ch2XposeSemis || ch2XposeKey >= 0) {
@@ -4018,9 +4027,8 @@ void checkSlots() {
 // these are DRIFT's saved state per numbered slot, only touched by the
 // save/load gesture.
 // =====================================================================
-void saveCh2Patch(uint8_t slot) {
-  if (slot >= NUM_SLOTS) return;
-  Ch2SettingsX c;
+void ch2PatchFill(Ch2SettingsX& c) {
+  memset(&c, 0, sizeof c);   // padding zeroed too: UNDO compares these with memcmp
   c.valid       = CH2_SLOT_VALID;
   c.octave      = ch2Octave;
   c.detuneCents = ch2DetuneCents;
@@ -4036,6 +4044,12 @@ void saveCh2Patch(uint8_t slot) {
   for (uint8_t L=0;L<3;L++) for (uint8_t i=0;i<NUM_STEPS;i++) c.autoVal[L][i] = ch2AutoVal[L][i];
   for (uint8_t i = 0; i < NUM_STEPS; i++) c.stepNote[i] = ch2StepNote[i];
   c.playing = driftPlaying ? 1 : 0;
+}
+
+void saveCh2Patch(uint8_t slot) {
+  if (slot >= NUM_SLOTS) return;
+  Ch2SettingsX c;
+  ch2PatchFill(c);
   EEPROM.put(CH2_SLOT_ADDR(slot), c);
   { Ch2AutoX x; ch2AutoXFill(x); EEPROM.put(CH2AUTOX_ADDR(slot + 1), x); }   // full 4-bar REC
   ch2SlotHasData[slot] = true;
@@ -4055,11 +4069,17 @@ bool ch2PatchWasPlaying(uint8_t slot) {
   return c.playing != 0;
 }
 
+void ch2PatchApply(const Ch2SettingsX& c, const Ch2AutoX& x);
 void loadCh2Patch(uint8_t slot) {
   if (slot >= NUM_SLOTS || !ch2SlotHasData[slot]) return;
   Ch2SettingsX c;
   EEPROM.get(CH2_SLOT_ADDR(slot), c);
   if (c.valid != CH2_SLOT_VALID) return;
+  Ch2AutoX x; EEPROM.get(CH2AUTOX_ADDR(slot + 1), x);
+  ch2PatchApply(c, x);
+}
+// Slot load and UNDO share this. x = the full 4-bar REC that rides with c.
+void ch2PatchApply(const Ch2SettingsX& c, const Ch2AutoX& x) {
   ch2Octave      = constrain(c.octave,      (int8_t)-2,  (int8_t)2);
   ch2DetuneCents = constrain(c.detuneCents, (int16_t)0,  (int16_t)30);
   ch2Sound       = (c.sound >= CH2_NUM_SOUNDS) ? 0 : c.sound;
@@ -4074,7 +4094,7 @@ void loadCh2Patch(uint8_t slot) {
   ch2ApplyEcho();
   ch2AutoRec = c.autoRec;
   for (uint8_t L=0;L<3;L++) for (uint8_t i=0;i<NUM_STEPS;i++) ch2AutoVal[L][i] = c.autoVal[L][i];
-  ch2AutoXLoad(slot + 1);       // full 4-bar REC if this save has it (else the 16 steps above = 1 bar)
+  ch2AutoXApply(x);             // full 4-bar REC if this save has it (else the 16 steps above = 1 bar)
   for (uint8_t i = 0; i < NUM_STEPS; i++) {
     ch2Steps[i]    = (c.steps >> i) & 1;
     ch2StepNote[i] = c.stepNote[i];
@@ -4107,7 +4127,9 @@ void saveAllToSlot(uint8_t slot) {
   gSlotPendingMask |= (uint8_t)(1 << slot);   // orange dot until it reaches flash
 }
 
+void applyPlayStates(bool wantAcid, bool wantDrift, bool wantDrums);
 void loadAllFromSlot(uint8_t slot) {
+  undoCapture();            // 7+8+1 brings back what was here before this load
   if (slotHasData[slot])    loadPatch(slot);
   if (ch2SlotHasData[slot]) loadCh2Patch(slot);
   if (bmSlotHasData[slot])  bmLoadPatch(slot);
@@ -4122,6 +4144,13 @@ void loadAllFromSlot(uint8_t slot) {
   bool wantAcid  = slotHasData[slot]    ? patchWasPlaying(slot)    : acidPlaying;
   bool wantDrift = ch2SlotHasData[slot] ? ch2PatchWasPlaying(slot) : driftPlaying;
   bool wantDrums = bmSlotHasData[slot]  ? bmPatchWasPlaying(slot)  : bmPlaying;
+  applyPlayStates(wantAcid, wantDrift, wantDrums);
+  undoMark();
+}
+
+// Start/stop acid, DRIFT and drums (and the shared clock) to the wanted states.
+// Used by slot load and by UNDO.
+void applyPlayStates(bool wantAcid, bool wantDrift, bool wantDrums) {
 
   // Shared clock: wanted if ANY of the three ends up playing. Only reset
   // phase/position when actually starting it from fully stopped — mirrors
@@ -4322,6 +4351,68 @@ void sessionService() {
     liveLast = cur; gLivePending = false;
     saveCommit = true; gSaveReqMs = millis();                 // flash write when everything's stopped
   }
+}
+
+// ─── UNDO: pads 7+8+1 (Dec 2026) ───────────────────────────────────────
+// Every action that replaces what you are working on — slot load (from the
+// ACID, DRIFT or drum screen), RIFF, an Acid Walks pattern, DRIFT PATT load and
+// RESET ALL — first copies the whole session here. 7+8+1 brings it back; press
+// it again to go forward to the loaded one (a swap). One step, RAM only: it is
+// gone at power-off.
+// Auditioning: tap riffs (or slots) one after another without changing
+// anything between them, and UNDO still goes back to what you had BEFORE the
+// first one — a load only replaces the undo copy when the session has changed
+// since the previous load (gUndoAfter = the state right after that load).
+extern void kyUndoGet(uint8_t* b);
+struct UndoSnap {
+  uint8_t      valid;
+  uint8_t      drums;                          // drums playing
+  LiveBlock    live;                           // acid (with play bit) + MIX + MODE/SETTINGS + drums + KEYS (with loop play state)
+  Ch2SettingsX ch2;                            // DRIFT pattern + sound + settings + play state
+  Ch2AutoX     ch2x;                           // DRIFT REC, 4 bars
+  uint8_t      ch2hi[2][CH2_AUTO_LEN * CH2_SUB];  // DRIFT REC, full detail
+};
+static UndoSnap gUndo, gUndoTmp, gUndoAfter;   // ~1.9 KB each, static (not on the stack)
+static void undoBuild(UndoSnap& u) {
+  memset(&u, 0, sizeof u);                     // padding zeroed: undoCapture() compares with memcmp
+  u.valid = 1;
+  u.drums = bmPlaying ? 1 : 0;
+  liveBuild(u.live);
+  patchFill(u.live.acid);                      // again, WITH the play bit this time
+  kyUndoGet(u.live.ky);                        // again, WITH the loop's play state
+  ch2PatchFill(u.ch2);
+  ch2AutoXFill(u.ch2x);
+  memcpy(u.ch2hi, ch2AutoHi, sizeof u.ch2hi);
+}
+static void undoApply(const UndoSnap& u) {
+  bmLiveSet(u.live.bm);                        // same order as sessionLoad(): drums set the tempo...
+  patchApply(u.live.acid);                     // ...acid last, so its tempo wins
+  bmStoredTempo = (float)seq.tempo;
+  kyLiveSet(u.live.ky);
+  mixApply(u.live.mix);
+  filterApply(u.live.filt);
+  ch2PatchApply(u.ch2, u.ch2x);
+  memcpy(ch2AutoHi, u.ch2hi, sizeof ch2AutoHi);   // after ch2PatchApply (it rebuilds this from the 4 bars)
+  applyPlayStates((u.live.acid.rrMode & PATCH_PLAYING_BIT) != 0, u.ch2.playing != 0, u.drums != 0);
+  saveMixSettings(); saveFilterSettings();     // EEPROM RAM copy; flash when everything is stopped
+  ui.dirty = true; ui.fullDirty = true; ui.cellsDirty = true; ui.cellIdx = 0;
+  ui.infoDirty = true; ui.valDirty = true; ui.barDirty = true;
+  if (bmMode) bmFullDirty = true;
+}
+void undoCapture() {                           // call BEFORE a load
+  undoBuild(gUndoTmp);
+  if (gUndoAfter.valid && gUndo.valid && memcmp(&gUndoTmp, &gUndoAfter, sizeof gUndoTmp) == 0) return;
+  gUndo = gUndoTmp;
+}
+void undoMark() { undoBuild(gUndoAfter); }     // call AFTER a load
+// 7+8+1. Returns false if there is nothing to undo yet.
+bool undoSwapDo() {
+  if (!gUndo.valid) return false;
+  undoBuild(gUndoTmp);
+  undoApply(gUndo);
+  gUndo = gUndoTmp;                            // press again = back to the loaded one
+  gUndoAfter.valid = 0;                        // the next load copies what is here now
+  return true;
 }
 
 void filterApply(const FilterSettings& f);
@@ -4690,7 +4781,7 @@ void doFuncApply(uint8_t slot) {
       break;
     }
     case FUNC_PAT:
-      loadPreset(slot);
+      undoCapture(); loadPreset(slot); undoMark();   // 7+8+1 = back to your pattern
       break;
     case FUNC_SOUND:
       // ch2's engine select used to hijack this slot whenever ch2SynthMode
@@ -5729,6 +5820,19 @@ void drawSlotOverlay() {
     tft.print(label);
     tft.setTextSize(1); tft.setTextColor(C_GRN);
     tft.setCursor(4, VS_Y+7); tft.print("SLT "); tft.print(ui.slotOverlaySlot+1);
+  } else if (ui.slotOverlaySlot == SLOT_OVL_NOUNDO) {
+    tft.fillRect(0, VS_Y, SW, VS_H, C_BG);
+    tft.drawRect(0, VS_Y, SW, VS_H, C_DGR);
+    tft.setTextSize(1); tft.setTextColor(C_DGR);
+    tft.setCursor(4, VS_Y+7); tft.print("NOTHING TO UNDO");
+  } else if (ui.slotOverlaySlot == SLOT_OVL_UNDO) {
+    tft.fillRect(0, VS_Y, SW, VS_H, 0x0008);
+    tft.drawRect(0, VS_Y, SW, VS_H, C_CYN);
+    tft.setTextSize(2); tft.setTextColor(C_CYN);
+    const char* label = "UNDO";
+    int lw = strlen(label) * 12;
+    tft.setCursor((SW-lw)/2, VS_Y + (VS_H-14)/2);
+    tft.print(label);
   } else {
     tft.fillRect(0, VS_Y, SW, VS_H, 0x0008);
     tft.drawRect(0, VS_Y, SW, VS_H, C_CYN);
@@ -6545,6 +6649,7 @@ uint8_t resetHoldClass(uint32_t holdMs) {
 extern void bmDoReset(); extern void kyResetAll();
 extern bool bmPatternEditMode;
 void fullSessionReset() {
+  undoCapture();   // 7+8+1 brings the session back
   // everything stops
   acidPlaying = false; driftPlaying = false;
   if (bmPlaying) bmStopDrums();
@@ -6565,6 +6670,7 @@ void fullSessionReset() {
   liveForceSave = true;
   ui.dirty = true; ui.fullDirty = true; ui.infoDirty = true; ui.barDirty = true;
   if (bmMode) bmFullDirty = true;
+  undoMark();
 }
 
 void updateControl() {
@@ -7171,6 +7277,18 @@ void updateControl() {
         if (i == LAYER_PAD_C) p11Deferred = false;  // fresh press — stale defer state dies here
         pLastPotStep[i]=noteEditPotStep;
 
+        // UNDO: pad 1 while 7+8 are held (ACID and DRIFT screens; the drum
+        // screen has the same in BeatMachine2.ino). pChord eats pad 1's release,
+        // so it does not also toggle step 1 or apply value 1 of a FUNC page.
+        if (i == PAD_PLAY_A && pState[PAD_FUNC_A] && pState[PAD_FUNC_B] && !pState[PAD_PLAY_B]) {
+          pChord[i] = true;
+          const bool did = undoSwapDo();
+          ui.slotOverlay = true; ui.slotOverlaySave = false; ui.slotOverlayEmpty = false;
+          ui.slotOverlaySlot = did ? SLOT_OVL_UNDO : SLOT_OVL_NOUNDO;
+          ui.slotOverlayMs = now; ui.infoDirty = true;
+          continue;  // skip all other pad actions
+        }
+
         // PLAY chord (pads 1+2)
         if ((i==PAD_PLAY_A && pState[PAD_PLAY_B]) ||
             (i==PAD_PLAY_B && pState[PAD_PLAY_A])) {
@@ -7350,7 +7468,7 @@ void updateControl() {
         // first press (pad 7) would fire loadWalk(6)=SPASTK before pad 8
         // is pressed and the chord is recognised.
         else if (walksMode && !funcMode) {
-          if (i < 8 && i != PAD_FUNC_A && i != PAD_FUNC_B) loadWalk(i);
+          if (i < 8 && i != PAD_FUNC_A && i != PAD_FUNC_B) { undoCapture(); loadWalk(i); undoMark(); }
         }
         // FUNC mode input
         else if (funcMode) {
@@ -7562,7 +7680,7 @@ void updateControl() {
         else if (walksMode && !funcMode && (i == PAD_FUNC_A || i == PAD_FUNC_B)) {
           // Pads 7/8 release without a FUNC chord having formed — treat as
           // a normal walks pattern-select tap (pad 7=SPASTK, pad 8=PACIFC)
-          loadWalk(i);
+          undoCapture(); loadWalk(i); undoMark();
         }
         else {
           doPadRelease(i);

@@ -57,6 +57,7 @@ extern void fullSessionReset();
 extern uint8_t resetHoldClass(uint32_t holdMs);
 extern void loadAllFromSlot(uint8_t slot);
 extern bool comboSlotHasData(uint8_t slot);
+extern bool undoSwapDo();   // UNDO, pads 7+8+1 (main sketch)
 // MIX EDIT trim/boost — Q8 gain (256=unity, up to ~384=1.5x boost), set via
 // the CUT/RES/DECAY pots in the main sketch's mixEditMode and recomputed
 // there by recomputeMixGains(). Applied here to DRIFT and the drum bus
@@ -1386,6 +1387,16 @@ void bmUpdateControl(){
                                               // in the acid file; literal here to avoid
                                               // depending on cross-file #define ordering)
 
+        // UNDO: pad 1 while 7+8 are held (main sketch, undoSwapDo). bmPChord
+        // eats pad 1's release, so it does not also select pattern 1.
+        if(i==0&&!bmPState[1]&&!bmPatternEditMode&&bmPState[BM_PAD_FUNC_A]&&bmPState[BM_PAD_FUNC_B]){
+          bmPChord[0]=true;
+          const bool did=undoSwapDo();
+          bmSlotOverlay=true;bmSlotOverlaySave=false;bmSlotOverlayEmpty=false;
+          bmSlotOverlaySlot=did?SLOT_OVL_UNDO:SLOT_OVL_NOUNDO;bmSlotOverlayMs=now;
+          bmInfoDirty=true;bmDotsDirty=true;bmPadsDirty=true;bmGridDirty=true;bmBarsDirty=true;
+          continue;
+        }
         // Play/stop chord: mark on press, act on release
         if((i==0&&bmPState[1])||(i==1&&bmPState[0])){bmPChord[0]=bmPChord[1]=true;continue;}
         if(bmPChord[i]) continue;
@@ -1893,7 +1904,16 @@ void bmDrawSlotOverlay(){
   if(!bmSlotOverlay) return;
   if((millis()-bmSlotOverlayMs)>1400){bmSlotOverlay=false;bmVsDirty=true;bmDotsDirty=true;return;}
   tft.setTextSize(1);
-  if(bmSlotOverlayEmpty){
+  if(bmSlotOverlaySlot==SLOT_OVL_NOUNDO){
+    tft.fillRect(0,BM_VS_Y,SW,BM_VS_H,C_BG); tft.drawRect(0,BM_VS_Y,SW,BM_VS_H,C_DGR);
+    tft.setTextColor(C_DGR); tft.setCursor(4,BM_VS_Y+6);
+    tft.print("NOTHING TO UNDO");
+  } else if(bmSlotOverlaySlot==SLOT_OVL_UNDO){
+    tft.fillRect(0,BM_VS_Y,SW,BM_VS_H,0x0008); tft.drawRect(0,BM_VS_Y,SW,BM_VS_H,C_CYN);
+    tft.setTextSize(2); tft.setTextColor(C_CYN);
+    tft.setCursor((SW-48)/2,BM_VS_Y+3); tft.print("UNDO");
+    tft.setTextSize(1);
+  } else if(bmSlotOverlayEmpty){
     tft.fillRect(0,BM_VS_Y,SW,BM_VS_H,C_BG); tft.drawRect(0,BM_VS_Y,SW,BM_VS_H,C_DGR);
     tft.setTextColor(C_DGR); tft.setCursor(4,BM_VS_Y+6);
     tft.print("SLOT "); tft.print(bmSlotOverlaySlot+1); tft.print("  -  EMPTY");
