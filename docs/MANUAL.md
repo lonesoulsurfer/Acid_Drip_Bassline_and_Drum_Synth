@@ -1,211 +1,294 @@
-# Acid Drip: user manual
+# Acid Drip: user manual (firmware V6)
 
 This manual tells you how to play Acid Drip. For the hardware, the build and the firmware download, see the [README](../README.md).
 
 ## Contents
 
-- [Firmware files](#firmware-files)
-- [Acid Synthesizer](#acid-synthesizer)
-- [DRIFT Synth (V5 only)](#drift-synth-v5-only)
+- [The screens](#the-screens)
+- [Saving](#saving)
+- [Acid synth](#acid-synth)
+- [DRIFT synth](#drift-synth)
+- [KEYS](#keys)
 - [Beat Machine](#beat-machine)
-- [Sync In / Sync Out / Drum Mode (GP2)](#sync-in--sync-out--drum-mode-gp2)
-- [Architecture Notes](#architecture-notes)
+- [MIX EDIT](#mix-edit)
+- [Sync in and sync out](#sync-in-and-sync-out)
+- [How the firmware works](#how-the-firmware-works)
 
 ---
 
-## Firmware files
+## The screens
 
-This repo has two firmware versions, each in its own folder. They are separate sketches, not meant to be merged.
+Acid Drip has four engines. Each has its own screen. All of them can play at the same time; the screen only selects which engine the pads and pots control.
 
-### V4 (`Acid_Drip_Drum_Acid_V4`)
+| Chord | Result |
+|-------|--------|
+| Pads 9+10 (hold 0.5 s) | Go to the drums. From the drums, go back. |
+| Pads 9+10+11 (hold 0.5 s) | Go to the next synth screen: ACID → DRIFT → KEYS → ACID. Does nothing on the drum screen. |
+| Pads 1+2 | Play or stop the engine on the screen (not on KEYS, see [KEYS](#keys)). |
 
-| File | Description |
-|------|-------------|
-| `Acid_Drip_Drum_Acid_V4.ino` | Main sketch, acid synth engine, sequencer, UI |
-| `BeatMachine_V4.ino` | Drum machine tab, DrumKid engine, 8 instruments |
-| `beats.h` | 16 preset drum patterns (techno, house, hip-hop, etc.) |
-| `sample0-7.h` | Drum samples stored as int8 arrays in flash (PROGMEM) |
-
-### V5 (`Acid_Drip_Drum_Acid_Drift_V5`)
-
-| File | Description |
-|------|-------------|
-| `Acid_Drip_Drum_Acid_Drift_V5.ino` | Main sketch, acid synth engine, sequencer, UI, MIX EDIT |
-| `Drift.ino` | DRIFT tab, the second synth voice engine |
-| `BeatMachine2.ino` | Drum machine tab, DrumKid engine, 8 instruments, custom pattern editor |
-| `beats.h` | 16 drum patterns: 15 fixed presets plus one user editable CUSTOM slot |
-| `sample0-7.h` | Drum samples stored as int8 arrays in flash (PROGMEM) |
-
-V5 adds a second synth voice (DRIFT), pattern chaining, per engine level mixing (MIX EDIT), and a user editable custom drum pattern, all on top of everything V4 already had. Pick whichever folder matches the firmware you want to flash.
+The pots use **pickup** everywhere: a pot does nothing until you move it past its current value, so a value never jumps when you change screens or pages.
 
 ---
 
-## Acid Synthesizer
+## Saving
 
-### Pad Layout
+### The session is saved automatically
+
+Everything is saved: patterns, sounds, tempo, MODE and SETTINGS, MIX levels, drums, DRIFT and KEYS. When you switch on, the session comes back, stopped and ready to play.
+
+The dot at the top right of the screen shows the state:
+
+- **Green:** saved. It is safe to switch off.
+- **Orange:** a change is not saved yet.
+
+Acid Drip saves about 3 seconds after you stop changing things. This also works while it plays: it saves in a gap in the acid line, at most every 30 seconds. When everything is stopped, it saves after about 1 second.
+
+### Save slots
+
+There are 4 save slots. Each slot holds all the engines: acid, DRIFT, drums and KEYS, and whether each engine was playing.
+
+- Hold **pads 7+8**, then **tap pad 3, 4, 5 or 6** to load slot 1, 2, 3 or 4.
+- Hold **pads 7+8**, then **hold pad 3, 4, 5 or 6 for 1 second** to save to slot 1, 2, 3 or 4.
+
+This works the same on every screen. The dots above pads 3-6 show which slots have data. Loading a slot also starts or stops each engine as it was when you saved. An engine with no data in the slot does not change. A tap on an empty slot shows "empty" and loads nothing.
+
+To clear the acid part of all 4 slots, hold **pads 3+4+5+6** for 1 second on the acid or DRIFT screen. On the drum screen, the same chord clears the drum part.
+
+### Reset all
+
+Hold **pads 1+2** for 1 to 4 seconds. The screen shows **RESET ALL?**. Let go to reset all the engines to their start settings. Hold for more than 4 seconds to cancel. The save slots are not changed. Reset all works on the acid, DRIFT and drum screens.
+
+---
+
+## Acid synth
+
+### Pad layout
 
 ```
 +---------+---------+---------+---------+---------+---------+---------+---------+
 |    1    |    2    |    3    |    4    |    5    |    6    |    7    |    8    |
-|  step   |  step   |  step   |  step   |  step   |  step   |  step   |  step   |
-|    1    |    2    |    3    |    4    |    5    |    6    |    7    |    8    |
+|  step 1 |  step 2 |  step 3 |  step 4 |  step 5 |  step 6 |  step 7 |  step 8 |
 +---------+---------+---------+---------+---------+---------+---------+---------+
 |    9    |   10    |   11    |   12    |   13    |   14    |   15    |   16    |
-|   KEY   |  RIFF   |  SOUND  |  WALK   |   FX    |  TEMPO  |  PLEN   |  PAT>   |
+|  MODE   |  RIFF   |  SOUND  |  WALK   |   FX    |  TEMPO  |  PLEN   |  PAT>   |
 +---------+---------+---------+---------+---------+---------+---------+---------+
-  (bottom row labels show only in FUNC mode)
+  (the bottom row labels are for FUNC mode; normally the bottom row is steps 9-16)
 ```
 
-### Step Editing
+### Pots
+
+CUT = filter cutoff, RES = resonance, DCY = envelope decay.
+
+### Step editing
 
 | Action | Result |
 |--------|--------|
-| Short press a pad | Toggle step on/off |
-| Long press x1 | Toggle accent |
-| Long press x2 | Toggle glide |
-| Hold pad + turn CUT pot | Set step note (scale-quantised) |
+| Tap a pad | Step on or off |
+| Hold a pad, then let go (no pot moved) | Accent on or off |
+| Hold a pad + turn CUT | Note of the step (in the scale) |
+| Hold a pad + turn RES | Slide out of the step: OFF / 303 / MED / LNG / STP |
+| Hold a pad + turn DCY | Bar condition: ALL (every bar) / NOT4 / 1:2 / 4:4 |
 
-### Chords
+While you hold a step, the pots change only that step.
+
+### Chords (acid screen)
 
 | Chord | Action |
 |-------|--------|
-| Pads 1+2 | Play / Stop |
-| Pads 1+2 (hold 0.5s) | Factory reset. V5 scopes this to whichever engine is currently the edit focus: acid or DRIFT. Drums have their own separate reset, hold pads 1+2 for 1s while in drum mode |
-| Pads 7+8 | Enter / exit FUNC mode |
-| Pads 9+10 | Switch to drums (from acid or DRIFT), or back to whichever of acid/DRIFT was last active (from drums) |
-| Pads 9+10+11 (hold 0.5s) | V5 only. From acid: go to DRIFT. From DRIFT: back to acid. From drums: no-op, see DRIFT Synth below |
-| Pads 11+12+13+14 (hold 1s) | Toggle Acid Walks easter egg |
-| Pads 12+13 | Enter / exit chain-build mode |
-| Pads 15+16 (hold 1s) | V5 only. Toggle MIX EDIT mode (replaces V4's Accent Edit, see below) |
+| Pads 1+2 | Play / stop. Hold 1-4 s for [Reset all](#reset-all). |
+| Pads 7+8 | FUNC mode on or off |
+| Pads 1+9 (hold 1 s) | SETTINGS page on or off |
+| Pads 12+13 | Pattern chaining |
+| Pads 11+12+13+14 (hold 1 s) | Acid Walks on or off |
+| Pads 15+16 (hold 1 s) | [MIX EDIT](#mix-edit) on or off |
 
-### Save / Load (hold pads 7+8)
+### FUNC mode (pads 7+8)
 
-- **Tap** pads 3/4/5/6 to load from slot 1/2/3/4
-- **Hold** pads 3/4/5/6 for 1 second to save to slot 1/2/3/4
-- Slot status shown top-right (yellow dot = saved, grey = empty)
+Tap a bottom-row pad to choose a page. Then tap a top-row pad (1-8) to choose a value.
 
-In V5, each slot saves and loads the acid pattern, DRIFT, and the drum beat together, whichever of the three actually have data saved in that slot. The gesture is identical from the acid screen or the drum screen; either one saves and loads all three engines at once. Loading a slot also restores each engine's play/stop state exactly as it was at save time: an engine that was stopped when you saved goes silent on load even if it is currently playing, and an engine that was playing starts up again, in sync with the others. Any engine with no data in that slot is left exactly as it currently is. Tapping an empty slot shows an "empty" indicator instead of loading anything. In V4, a slot only covered whichever single engine you were on when you saved, and play state was not part of it.
+| Pad | Page | Values (pads 1-8) |
+|-----|------|-------------------|
+| 9 | MODE | See [MODE page](#mode-page) |
+| 10 | RIFF | Load a riff: ROLL / TALK / FUNK / MINI / JUMP / RAVE / POLY / DARK |
+| 11 | SOUND | SAW / SQR / SSAW (supersaw) / PWM / CSAW / CSQR / CSIN / SUBSQ |
+| 12 | WALK | OFF / BOUNCE / PROG / TURN / LIFT / ROTATE / MUTATE / RANDOM |
+| 13 | FX | FX assign, see below |
+| 14 | TEMPO | 100 / 110 / 120 / 128 / 133 / 138 / 145 / 160 BPM. Tap the TEMPO pad in time to set a tap tempo. |
+| 15 | PLEN | Pattern length: the top row sets 1-8 steps, the bottom row 9-16 |
+| 16 | PAT> | Play order: FWD / CW / ALT / REV / SKIP2 / SKIP3 / PING / RND |
 
-Holding pads 3+4+5+6 together for 1 second, while on the acid or DRIFT screen, wipes the acid pattern out of all 4 slots at once (a "clear all" separate from the per-slot save/hold gesture above). Because V5 slots hold all three engines together, this only clears the acid portion of each slot; any DRIFT or drum data saved in those same slot numbers is left alone. This gesture is unchanged from V4, it was already in the firmware but missing from this document.
+**WALK** moves the key of the riff in a pattern of bars. A walk starts at the next start of the pattern and changes only at the start of a pattern:
 
-### Pattern Chaining (V5 only)
+| Walk | What it does |
+|------|--------------|
+| BOUNCE | 2 bars home, 2 bars up 2 semitones |
+| PROG | Minor i → VI → VII → i, 2 bars each |
+| TURN | 3 bars home, bar 4 up a 4th |
+| LIFT | 3 bars home, bar 4 up an octave with accents, then a slide down |
+| ROTATE | 3 bars home, bar 4 starts the riff 4 steps later |
+| MUTATE | For 3 bars some notes move a little; bar 4 plays the original |
+| RANDOM | Every other 2 bars a random move, then home |
 
-Link the 4 save slots into a longer playback sequence, up to 16 positions, in any order, with repeats.
+### MODE page
 
-**Building a chain:**
+FUNC → pad 9. These settings change how the acid voice plays:
 
-1. Tap pads 12+13 together to enter chain-build mode. The screen switches to a dedicated chain-builder view.
-2. Tap pads 3/4/5/6 to append that slot to the chain. Tapping the same pad more than once repeats that slot, for example tapping 3, 3, 4, 5, 6, 6 builds a chain that plays slot 1 twice, then slot 2, slot 3, and slot 4 twice.
-3. Tap pads 12+13 again to exit and start playback. The chain begins automatically, even if nothing was playing yet.
+| Pad | Setting |
+|-----|---------|
+| 1 / 2 / 3 | Synth swing OFF / HALF / FULL. The synths follow the drum SWNG knob (OFF, half of it, or all of it). |
+| 4 / 5 | Envelope CLASSIC (303 style) or CLEAN |
+| 6 | Accent sweep on or off: accents that come one after another build up, as on a 303 |
+| 7 | Accent strength LOW / MED / HIGH (each tap moves to the next) |
+| 8 | DRIVE: distortion into the filter, on or off |
 
-Each chain position plays through one full loop of that slot's own saved pattern length before advancing to the next position: a slot saved at 16 steps plays 16 steps, a slot saved at 8 steps plays 8, and so on. When the chain reaches the end it loops back to the first position.
+### SETTINGS page (pads 1+9)
 
-Pads 7+8 (FUNC) cancel an in-progress build without starting playback. Tapping 12+13 again at any other time, including while a chain is already playing, drops the current chain and starts a fresh build.
+Hold pads 1+9 for 1 second. The pots then set:
 
-A small "CH" indicator appears next to the slot status dots whenever a chain is actively playing.
+| Pot | Setting |
+|-----|---------|
+| CUT | DPTH: envelope depth |
+| RES | TONE: the brightness limit of the filter |
+| DCY | SPD: envelope speed |
 
-Chains are session-only and are not saved to EEPROM, so rebuilding one takes a few seconds if needed again after a power cycle. Chaining currently works in the acid synth only, not drum mode.
+Hold pads 1+9 again to go back. The settings are saved.
 
-### FUNC Mode (enter with pads 7+8)
+### FX assign (FUNC → pad 13)
 
-| Pad | Function | Options |
-|-----|----------|---------|
-| 9 | KEY | Root note: C D Eb F G Ab Bb B |
-| 10 | RIFF | Load preset riff pattern: DFLT / SQNCE / FUNK / MINI / JUMP / RAVE / SYNC / DARK |
-| 11 | SOUND | Synth voice: SAW / SQR / SINE / PWM / CSAW / CSQR / CSIN / SUBSQ |
-| 12 | WALK | Note walk: OFF / 4TH / OCTWAVE / 5TH / BOUNCE / MIN3RD / VAMP3 / RANDOM |
-| 13 | FX | Enter FX assign sub-mode |
-| 14 | TEMPO | Preset BPM: 100/110/120/128/133/138/145/160, or tap repeatedly for tap tempo |
-| 15 | PLEN | Pattern length: 1 / 2 / 3 / 4 / 6 / 8 / 12 / 16 |
-| 16 | PAT> | Playback order: FWD / CW / ALT / REV / SKIP2 / SKIP3 / PING / RND |
+1. Tap a top-row pad to choose an effect: None / Oct Up / Retrigger / Stutter / Maj Step / Min Step / Dom7 Step / Dim Step.
+2. Tap any pad 1-16 to put that effect on that step.
+3. Tap the chosen effect pad again to deselect it.
+4. Hold pad 1 to clear the effects from all steps.
+5. Pads 7+8 go back to the main screen.
 
-> Note: there is currently no live scale-type or octave selector. `seq.scale`/`seq.octave` are only set when loading a saved patch slot.
+### Pattern chaining (pads 12+13)
 
-### FX Assign (FUNC -> pad 13)
+Link the 4 save slots into a longer sequence of up to 16 positions, in any order, with repeats.
 
-1. Press a top-row pad to select an effect:
-   `None / Oct Up / Retrigger / Stutter / Maj Step / Min Step / Dom7 Step / Dim Step`
-2. Press any pad 1-16 to assign that effect to that step.
-3. Tap the selected FX pad again to deselect.
-4. Long-hold pad 1 to clear all step effects.
-5. Pads 7+8 to exit back to main screen.
+1. Press pads 12+13 together. The chain builder opens.
+2. Tap pads 3/4/5/6 to add slot 1/2/3/4 to the chain. Tap a pad again to repeat that slot.
+3. Press pads 12+13 again. The chain starts to play.
 
-### MIX EDIT (V5 only)
+Each position plays one full loop of that slot's pattern, then the next position starts. At the end, the chain starts again. "CH" shows next to the slot dots while a chain plays. Pads 7+8 cancel a chain that you are building. Pads 12+13 at any other time start a new chain. Chains are not saved.
 
-Hold **pads 15+16** for 1 second to enter MIX EDIT. The three pots trim the output level of each of the three engines independently:
+### Acid Walks (easter egg)
 
-| Pot | Engine |
-|-----|--------|
-| CUT | Acid |
-| RES | DRIFT |
-| DCY | Drums |
-
-This is a digital trim sitting on top of the physical mix pot, which only ever blends acid (GP15) against DRIFT plus drums (GP2) as one combined pair. MIX EDIT is what actually lets DRIFT be balanced against drums on its own, which the physical pot alone cannot do. Pot pickup applies here too: each pot stays inert until it has been moved past its position at the moment MIX EDIT was entered, so opening the page never snaps a level to wherever a pot happens to be sitting. Hold pads 15+16 again to exit; the three levels save to EEPROM automatically and persist across power cycles until changed again.
-
-Accent Edit mode from V4 has been removed in V5 and replaced by MIX EDIT on the same pads 15+16 gesture. Accent tone is now a fixed setting rather than something you tune live.
-
-### Acid Walks (Easter Egg)
-
-Hold **pads 11+12+13+14** for 1 second to toggle a hidden mode with 8 preset patterns inspired by classic acid/house tracks, each pre-loaded with its own key, tempo, length and sound. Select a pattern with pads 1-8. FUNC mode, FX assignment and drum mode all continue to work normally while active. Hold the same 4-pad chord again to exit.
+Hold **pads 11+12+13+14** for 1 second. A hidden bank of 8 patterns opens, after classic acid tracks. Each has its own key, tempo, length and sound. Pads 1-8 choose a pattern. Hold the same 4 pads again to go back.
 
 ---
 
-## DRIFT Synth (V5 only)
+## DRIFT synth
 
-DRIFT is a second, independent synth voice that sits alongside the acid engine, with its own 16 step pattern, its own bank of 16 selectable synth engines, and its own FUNC page. It renders digitally and sums with the drum machine on the GP2 output, so DRIFT is only heard through the drums/DRIFT output, not the acid output.
+DRIFT is a second synth voice with its own 16-step pattern and 16 sound engines. Its notes follow the acid line (see FOLW), so it is always in key with acid. DRIFT plays through the GP2 output with the drums and KEYS.
 
-### Switching to DRIFT
+Go to DRIFT with **pads 9+10+11** from the acid screen.
 
-Which screen pads 9+10 and 9+10+11 land you on depends on where you currently are, not a fixed rule, so here is the full table:
+### Pads and pots
 
-| Currently on | Pads 9+10 | Pads 9+10+11 (hold 0.5s) |
-|---------------|-----------|---------------------------|
-| Acid | Go to drums | Go to DRIFT |
-| DRIFT | Go to drums | Back to acid |
-| Drums | Back to whichever of acid/DRIFT was active before | No-op, stays in drums |
+- The 16 pads turn DRIFT's steps on and off.
+- Pads 1+2 play and stop DRIFT.
+- **CUT = OCT:** octave, -2 to +2.
+- **RES = AMT:** the character of the engine. It is different for each engine (the screen shows its name, for example IDX, FOLD or DTUN).
+- **DCY:** decay, 25 ms to 2 s.
 
-DRIFT is only reachable from the acid screen, not directly from drums. Pressing 9+10+11 while already in drums is a deliberate no-op rather than a shortcut into DRIFT, since a three-pad press is easy to land imprecisely and jumping straight into DRIFT from drums made it too easy to end up somewhere unintended. To get from drums to DRIFT, go back to acid first (9+10), then 9+10+11.
+### FUNC mode (DRIFT)
 
-Switching edit focus only changes which engine the pads and pots are currently controlling, not what is audible. Acid, DRIFT and drums can all be playing at once; each is started independently and the overall balance is set by the physical mix pot and MIX EDIT (see above).
+Pads 7+8 open DRIFT's own FUNC page:
 
-### Step Editing
+| Pad | Page | Values (pads 1-8) |
+|-----|------|-------------------|
+| 9 | SND1 | SUBSIN / DTSQR / FMBEL / RINGM / CLICK / FOLDR / PWM / UNISN |
+| 10 | SND2 | SAW / SUBDIV / PLUK / VOWEL / ARPG / GONG / CRUSH / GATE |
+| 11 | FOLW | Pitch mode, see below |
+| 12 | ECHO | OFF / 8D / 1/4 / 4D / 1/2 / 8FB / 4FB / 2FB |
+| 13 | VERB | OFF / SML / MED / BIG / HALL / MEDW / BIGW / WASH |
+| 14 | PATT | 8 pattern slots, see below |
+| 15 | EVOL | OFF / ANSW / ROTA / DROP / FILL / THRW / SWEL / WILD, see below |
+| 16 | REC | Knob recorder, see below |
 
-Once DRIFT is the edit focus, the same 16 pad grid used for acid steps toggles DRIFT's own step pattern instead. Holding a key on the KBRD page (see FOLW below) transposes the running line live while held.
+All 16 engines play at about the same loudness, so you can change engines while you play.
 
-### FUNC Mode (DRIFT)
+### FOLW (pitch modes)
 
-With DRIFT as the edit focus, pads 7+8 open DRIFT's own FUNC page, separate from the acid FUNC page:
-
-| Pad | Function | Options |
-|-----|----------|---------|
-| 9 | SND1 | Synth engine, page 1 of 2: SUBSIN / DTSQR / FMBEL / RINGM / CLICK / FOLDR / PWM / UNISN |
-| 10 | SND2 | Synth engine, page 2 of 2: SAW / SUBDIV / NOIZ / VOWEL / ARPG / GONG / CRUSH / GATE |
-| 11 | FOLW | Pitch mode: F+8 / F-8 / F+5 / F+3 (follow the acid voice's last note, plus an interval) / FOLW (plain follow) / ARP+ / AR+- / WALK |
-| 12 | ECHO | Delay: OFF / 8D / 1/4 / 4D / 1/2 / 8FB / 4FB / 2FB |
-| 13 | VERB | Reverb size: OFF / SML / MED / BIG / HALL / MEDW / BIGW / WASH |
-| 14 | PATT | 8 user savable pattern slots, S1 to S8. See PATT below |
-| 15 | EVOL | EVOLVE generative mutation: OFF / OCTL / ADD1 / DEEP / STUT / HVY / WILD / MAX |
-| 16 | REC | Pot motion recorder. See REC below |
-
-Each of the 16 synth engines maps the CUT/RES/DCY pots slightly differently (roughly octave, a character/detune/amount control, and decay time), so the same three pots do different things depending which engine is selected.
+| Mode | What DRIFT plays |
+|------|------------------|
+| OCTF | The acid note, every other hit an octave up |
+| CNTR | Contrary motion: when acid goes up, DRIFT goes down |
+| HARM | A 3rd above acid (a 6th on alternate bars) |
+| FARP | An arpeggio of the chord on acid's current note |
+| FOLW | The acid note |
+| PDL | A drone on the root of the key, low |
+| CANN | A canon: what acid played two steps before |
+| TRNG | A random melody in the key that repeats. Tap again for a new one. |
 
 ### PATT (pattern slots)
 
-8 slots (S1 to S8) hold DRIFT's own saved step patterns, separate from the acid save slots. A tap loads a slot (blank if nothing has been saved there yet); a hold saves whatever is currently on the grid as that slot. All 8 slots start blank. These are on/off step patterns only; what note actually plays at each step is decided separately by the FOLW/pitch mode.
+8 slots (S1-S8) for DRIFT's own step patterns. Tap a slot to load it. Hold a slot to save the current pattern to it. These slots hold the steps only; the notes come from FOLW.
 
-### EVOLVE (EVOL)
+### EVOL
 
-A generative mutation system with 7 named intensity modes (OCTL / ADD1 / DEEP / STUT / HVY / WILD / MAX) on top of OFF. When active, EVOLVE periodically nudges the DRIFT line away from its recorded pattern and back again; the mode selected sets how far it wanders and how often.
+EVOL plays the pattern as it is for 3 bars, then changes bar 4, then comes back:
 
-### Pot Motion Recorder (REC)
+| Mode | Bar 4 |
+|------|-------|
+| ANSW | The line moves up in the scale (call and response) |
+| ROTA | The rhythm moves 2 steps later |
+| DROP | Half the hits drop out |
+| FILL | The last 4 steps fill with a scale run up to the next bar |
+| THRW | The last hit goes into a long echo (a dub throw) |
+| SWEL | AMT rises over the bar, then snaps back |
+| WILD | A different one each time |
 
-Short-tap the REC pad (16) to start recording, tap again to stop. While recording, moving any of the three pots arms that pot's lane and captures its position on every step for one loop of the pattern. Release REC and the recorded lanes play back automatically each step, in time, while any pot you did not record stays live and playable as normal. Long-press REC to clear all recorded lanes. This lets a single loop carry pot automation, for example a filter sweep or a pitch rise that repeats every bar, without needing to hold the pot yourself.
+### REC (knob recorder)
+
+FUNC → pad 16 opens REC. Tap pad 16 to start recording. Tap again to stop.
+
+While REC is on, move a pot: the recording of that pot starts when you move it and lasts one pattern loop. If you still move the pot at the end, the recording doubles to 2 bars (then 4). Then it plays back by itself, with every detail of the movement. A pot that you did not record stays live.
+
+Hold pad 16 (on the REC page) to clear all recordings.
+
+---
+
+## KEYS
+
+KEYS is a synth that you play live on the pads, in the key of the acid pattern. Go to KEYS with **pads 9+10+11** from the DRIFT screen.
+
+### Pads
+
+| Pad | Function |
+|-----|----------|
+| 1-8 | Keys: degrees I II III IV V VI VII I' of the current key. They follow the key of acid, and the WALK moves. |
+| 9 | LOOP: play or stop the loop (the loop stays) |
+| 10 | BAR: which passes of the loop play: ALL / NOT4 / 1:2 / 4:4 |
+| 11 | VOICE: CLOSE / SMTH / WIDE. SMTH picks the chord shape nearest the last one, so chord changes are smooth. |
+| 12 | SOUND: PAD / STAB / ORGN / EPNO |
+| 13 | MODE: TRIAD / 7TH / NOTE / ARP |
+| 14 | OCT: each tap steps the octave down to -2, then back up to +2 |
+| 15 | REC: the looper, see below |
+| 16 | LATCH: keys keep sounding after you let go. Tap the same key again to stop it. |
+
+In TRIAD and 7TH, one pad plays one chord. In NOTE, one pad plays one note (up to 4 at once). In ARP, the chord plays as a rising 16th-note arpeggio in time with the sequencer.
+
+### Pots
+
+CUT = attack (1 ms to about 2 s), RES = release, DCY = level.
+
+### Looper (pad 15)
+
+1. Tap pad 15. It flashes (READY). Recording starts with the first key that you play, on the nearest bar. If nothing plays, the clock starts.
+2. Tap pad 15 again to close the loop at the end of that bar. The loop is 1 to 4 bars long (it closes itself at 4).
+3. While the loop plays, tap pad 15 to record on top (overdub). Tap again to stop the overdub.
+4. Hold pad 15 for 0.7 seconds to clear the loop.
+
+The loop plays on every screen. A key that you hold plays over the loop.
+
+Pads 1+2 are keys on this screen, so they do not play or stop the engines here, and Reset all does not work on KEYS.
 
 ---
 
 ## Beat Machine
 
-Switch between acid and drum mode by pressing **pads 9+10 simultaneously**. In V5, holding pads 9+10+11 instead switches to DRIFT (see DRIFT Synth above). The sequencer state is preserved when switching between any of the three.
+Press **pads 9+10** together from any screen to go to the drums. Press 9+10 again to go back. Every engine keeps playing when you change screens.
 
 ### Drum Instruments (8 tracks)
 
@@ -222,7 +305,7 @@ Switch between acid and drum mode by pressing **pads 9+10 simultaneously**. In V
 
 ### Pattern Selection
 
-Short-tap any pad (1-16) to load that beat pattern. The current pattern name and number are shown on the display. Pads 1-5 double as drum edit pads (see below): a short tap selects the pattern, a long hold enters drum editing. In V5, pad 16 has an additional role: it also opens the CUSTOM pattern editor (see Custom Pattern below).
+Short-tap any pad (1-16) to load that beat pattern. The current pattern name and number are shown on the display. Pads 1-5 double as drum edit pads (see below): a short tap selects the pattern, a long hold enters drum editing.
 
 ### Per-Drum Editing
 
@@ -248,8 +331,6 @@ Pot pickup prevents value jumps when grabbing a control: each pot only responds 
 | SWNG | Swing | Delays odd 16th steps up to 60% of the step interval for a swung feel |
 | ACNT | Accent depth | Centre = flat; above centre = on-beat emphasis; below centre = off-beat (pushed) emphasis |
 | FILL | Procedural fill engine | See Fill Engine below |
-
-All FUNC parameters except FILT and CHNC are saved with slots.
 
 ### Fill Engine (FUNC -> FILL)
 
@@ -300,61 +381,51 @@ Density accelerates into the landing: the final quarter of the fill window sched
 | 13 | DNBT | DRUM N BASS |
 | 14 | VOOD | VOODOO RAY |
 | 15 | GBLD | BUILD DOWN |
-| 16 | CUST | CUSTOM (V5 only, user editable, see Custom Pattern below) |
-
-> V4's pattern 16 was a fixed preset called JACK BEAT. V5 replaces it with the user editable CUSTOM slot described below.
-
-### Custom Pattern (Pad 16, V5 only)
-
-Pattern slot 16 is CUSTOM: a blank, user editable pattern rather than a fixed preset.
-
-- **Quick tap pad 16** while not already editing to enter custom edit mode straight away. No hold required.
-- **Tap pad 16** again once you are editing to toggle step 16 for whichever drum voice is currently selected, the same as tapping any other step pad.
-- **Turn any pot** at any time while editing to set pitch/length/volume for the current voice, live, the same as normal per-drum editing.
-- **Hold pad 16 for 0.4 seconds** to cycle to the next drum voice.
-- **Hold pad 16 for 0.8 seconds** to exit and save.
-- **Hold pad 16 for 2 seconds**, from either state, to wipe the whole custom pattern and start again.
-
-A live legend appears along the bottom of the screen the moment pad 16 is pressed, listing each of the tiers above. They start out white and light up in their own colour as your hold time reaches that tier, so you can see what letting go will do before you commit to it.
+| 16 | ELEC | ELECTRO |
 
 ### Save / Load (drum mode)
 
-Same gesture as the acid synth: hold pads 7+8, then tap pads 3-6 to load from slot 1-4 or hold pads 3-6 for one second to save. This is the same unified save/load described above, it saves and loads acid, DRIFT and the drum beat together (including each engine's play/stop state) no matter which screen you trigger it from. Per-drum pitch/length/volume, global FUNC parameters, tempo, swing, fill settings, and the selected pattern are all stored as part of it.
+Same gesture as the acid synth: hold pads 7+8, then tap pads 3-6 to load from slot 1-4 or hold pads 3-6 for one second to save. It saves and loads all the engines together (see [Save slots](#save-slots)), from whichever screen you use. Per-drum pitch/length/volume, global FUNC parameters, tempo, swing, fill settings, and the selected pattern are all stored as part of it.
 
-Holding pads 3+4+5+6 together for 1 second while in drum mode (and not holding pads 7+8) wipes the drum beat out of all 4 slots at once, the drum-side equivalent of the acid clear-all gesture above. It only clears the drum portion of each slot; acid and DRIFT data saved in those same slot numbers is untouched.
-
----
-
-## Sync In / Sync Out / Drum Mode (GP2)
-
-GP2 is shared between drum audio output (in V5, also the DRIFT synth voice, which sums with the drums on the same output) and the sync clock jack, in either direction. A physical **SPDT switch on the PCB** routes the pin to either function.
-
-**Boot detection selects the mode and, for sync, the direction:**
-
-- **Drum mode (default):** GP2 is claimed by PWMAudio DMA and outputs drum (and, in V5, DRIFT) audio. Switch in the DRUMS position. Hold nothing at power-on.
-- **Sync In mode:** Hold **pad 14** at power-on. A "SYNC MODE" menu appears; press **pad 1** for Sync In. GP2 is configured as a digital input and listens for an external clock pulse, driving this device's tempo from it. Switch in the SYNC position.
-- **Sync Out mode:** Hold **pad 14** at power-on. On the same "SYNC MODE" menu, press **pad 2** for Sync Out. GP2 becomes a clock output instead, generating a DIN-sync-style pulse train (24 pulses per quarter note, matching the TB-303/808/909 standard) from this device's own tempo, so it can drive other gear as the master. Switch in the SYNC position.
-
-A cyan "SYNC MODE" menu appears when pad 14 is held at boot, prompting for pad 1 (Sync In) or pad 2 (Sync Out); a "SYNC IN ACTIVE" or "SYNC OUT ACTIVE" confirmation follows briefly once chosen.
-
-Sync Out only emits pulses while the acid transport is running (pads 1+2). It goes idle (line held low) when stopped rather than free-running through a stopped pattern. The pulse width is fixed at 2ms regardless of tempo. The info bar's "S" indicator (top right) is cyan for Sync In and magenta for Sync Out, so you can tell direction at a glance while playing.
-
-> The switch position and the held pad must match. If the switch is in SYNC position but the device boots into drum mode, GP2 will try to drive audio into the sync signal line. In V5, sync mode (either direction) silences drums and DRIFT together, since both share GP2 with the sync jack; the acid voice on GP15 is unaffected either way. Sync In and Sync Out cannot run at the same time, since they both need sole use of GP2, one as an input, one as an output; the boot menu is where you pick one for that session.
+Holding pads 3+4+5+6 together for 1 second while in drum mode (and not holding pads 7+8) wipes the drum beat out of all 4 slots at once, the drum version of the acid clear-all. It only clears the drum part of each slot.
 
 ---
 
-## Architecture Notes
+## MIX EDIT
 
-The firmware runs on both RP2040 cores:
+Hold **pads 15+16** for 1 second. The pots then set the level of each engine:
 
-- **Core 0**: Mozzi audio engine (acid synthesis, DRIFT synthesis in V5, and drum mixing), pad scanning, sequencer logic
-- **Core 1**: TFT display rendering, drum sample buffer filling (via `bmFillDrumBuffer`)
+| Pot | Engine |
+|-----|--------|
+| CUT | Acid |
+| RES | DRIFT |
+| DCY | Drums |
 
-The two cores communicate via the RP2040 inter-core FIFO. All SPI/TFT calls happen exclusively on core 1.
+The MIX pot on the board blends acid (GP15) with everything on GP2. MIX EDIT lets you balance DRIFT against the drums, which the MIX pot cannot do. Hold pads 15+16 again to go back. The levels are saved.
 
-The drum clock is driven directly by the acid sequencer's `advanceStep()` call rather than an independent timer. In V5, DRIFT's own step advance is driven from the same call. This guarantees zero drift between all engines at all tempos and pattern lengths.
+---
 
-The drum audio path on GP2 uses a separate `PWMAudio` DMA instance at 488kHz carrier (versus Mozzi's 48kHz on GP15). This prevents carrier-frequency beating between the two audio outputs that would otherwise cause the acid synth to sound quieter when drums (and, in V5, DRIFT) are playing. DRIFT is rendered digitally and summed into this same GP2 path alongside the drums, rather than having a separate output of its own.
+## Sync in and sync out
 
-MIX EDIT's per-engine levels (V5) are a digital trim applied on top of this, independent of the physical mix pot, and are stored in EEPROM alongside the other saved settings.
+GP2 is shared by the drums/DRIFT/KEYS audio and the sync jack. A switch on the board selects which one gets the pin.
 
+- **Normal (no sync):** hold nothing at power-on. Set the switch to audio.
+- **Sync in:** hold **pad 14** at power-on. The SYNC MODE menu opens. Press **pad 1**. Acid Drip follows an external clock on the sync jack: one pulse per beat (4 steps), and Acid Drip plays the 4 steps evenly between pulses. Set the switch to SYNC.
+- **Sync out:** hold **pad 14** at power-on, then press **pad 2**. Acid Drip sends a clock to other gear: one 15 ms pulse per beat (every 4 steps). Set the switch to SYNC.
+
+In sync mode, the drums, DRIFT and KEYS play through the acid output (GP15) with acid, because GP2 is busy with the sync signal.
+
+> The switch and the power-on choice must match. If the switch is set to SYNC but Acid Drip starts in normal mode, audio goes into the sync line.
+
+---
+
+## How the firmware works
+
+The RP2040 has two cores:
+
+- **Core 0:** the Mozzi audio engine for acid (GP15), the pads, the pots and the sequencer.
+- **Core 1:** the screen, and the audio for the drums, DRIFT and KEYS. It mixes them and sends them to GP2 with a separate `PWMAudio` DMA output.
+
+The acid sequencer sends the timing to all engines, so they always stay in time.
+
+All settings are in one 4 KB area at the end of the flash memory. A flash write stops both cores for a short time, so Acid Drip saves only when the music has a gap.

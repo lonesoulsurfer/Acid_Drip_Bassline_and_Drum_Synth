@@ -1,6 +1,6 @@
-# Acid Drip: bassline synth, DRIFT synth and drum machine
+# Acid Drip: bassline synth, DRIFT, KEYS and drum machine
 
-Acid Drip is a DIY groovebox with three instruments: a 16-step acid bassline synth, a second synth voice (DRIFT) and a 16-pattern drum machine. It uses an RP2040 (Raspberry Pi Pico), the Mozzi audio library, a 320 × 240 colour screen and 16 Cherry MX pads.
+Acid Drip is a DIY groovebox with four instruments: a 16-step acid bassline synth, a second synth voice (DRIFT), a chord and note synth (KEYS) and a 16-pattern drum machine. It uses an RP2040 (Raspberry Pi Pico), the Mozzi audio library, a 320 × 240 colour screen and 16 Cherry MX pads.
 
 <p align="center">
   <img src="DVJM1456.JPG" width="32%" alt="Acid Drip, angle view" />
@@ -38,9 +38,8 @@ Click the image to watch the video on YouTube.
 | Screen | ILI9341, 320 × 240, SPI |
 | Pads | 16 × Cherry MX switches (2 rows of 8) |
 | Pots | CUT, RES, DECAY (and MIX on hardware version 2) |
-| Audio out (acid) | GP15 → 100 Ω + 10 nF RC filter → 3.5 mm jack |
-| Audio out (drums and DRIFT) | GP2 → 470 Ω → 3.5 mm jack |
-| Sync in or out | GP2. A switch selects audio or sync. |
+| Audio out | One 3.5 mm jack. The MIX pot blends acid (GP15) with drums, DRIFT and KEYS (GP2). |
+| Sync in or out | A second 3.5 mm jack on GP2. A switch selects audio or sync. |
 
 All parts are in the [parts list](Parts_List/). The PCB and front panel Gerber files are in [Gerber_Files](Gerber_Files/). The schematic is [Schematic.png](Schematic.png).
 
@@ -48,9 +47,9 @@ All parts are in the [parts list](Parts_List/). The PCB and front panel Gerber f
 
 ```
 TFT   : SCK=GP6  SDA=GP7  RST=GP8  DC=GP10  CS=GP13
-Pots  : CUT=GP26  RES=GP28  DCY=GP27
+Pots  : CUT=GP26  RES=GP27  DCY=GP28
 Sync  : IN/OUT=GP2
-Audio : Acid=GP15   Drums/DRIFT=GP2
+Audio : Acid=GP15   Drums/DRIFT/KEYS=GP2
 
 Top row pads (steps 1-8):
   GP14=pad1  GP12=pad2  GP11=pad3  GP16=pad4
@@ -77,9 +76,9 @@ A `.uf2` file is the firmware, ready to use. You do not need the Arduino IDE to 
 ### Step 1: Download the file
 
 1. Go to the [latest release](https://github.com/lonesoulsurfer/Acid_Drip_Bassline_and_Drum_Synth/releases/latest).
-2. In the **Assets** list, click the `.uf2` file for the version that you want. Your browser downloads it.
+2. In the **Assets** list, click the `.uf2` file. Your browser downloads it.
 
-The release has one `.uf2` file for each firmware version. Use the newest version, unless you want an older one. V5 has all the V4 functions, and it adds DRIFT, pattern chaining, MIX EDIT and a custom drum pattern.
+The latest release has the V6 firmware. To get an older version (V4 or V5), use [release 5.1.0](https://github.com/lonesoulsurfer/Acid_Drip_Bassline_and_Drum_Synth/releases/tag/v5.1.0).
 
 ### Step 2: Copy the file to the Pico
 
@@ -110,7 +109,7 @@ This method uses a tool from the Arduino IDE. You must install the Arduino IDE a
 $base = "$env:LOCALAPPDATA\Arduino15\packages\rp2040"
 $py = (Get-ChildItem "$base\tools\pqt-python3" -Recurse -Filter "python3*.exe" | Select-Object -First 1).FullName
 $tool = (Get-ChildItem "$base\hardware\rp2040" -Recurse -Filter uf2conv.py | Sort-Object FullName -Descending | Select-Object -First 1).FullName
-& $py -I $tool --serial COM5 --family RP2040 --deploy ".\Acid_Drip_Drum_Acid_Drift_V5-v5.1.0.uf2"
+& $py -I $tool --serial COM5 --family RP2040 --deploy ".\Acid_Drip_Drum_Acid_Drift_V6-v6.0.0.uf2"
 ```
 
 8. Wait about 10 seconds. Acid Drip restarts with the new firmware.
@@ -122,7 +121,7 @@ This is the same method that the Arduino IDE uses when you click **Upload**.
 ## Compile the firmware (for developers)
 
 1. Install the software in [Software](#software-only-if-you-compile-the-firmware-yourself).
-2. Open the sketch folder of the firmware version that you want, in `src/`.
+2. Open `src/Acid_Drip_Drum_Acid_Drift_V6/Acid_Drip_Drum_Acid_Drift_V6.ino`. The other files in that folder open as tabs.
 3. In the **Tools** menu, set these values:
    - **Board:** Raspberry Pi Pico
    - **Flash Size:** 2MB (no FS)
@@ -134,19 +133,20 @@ This is the same method that the Arduino IDE uses when you click **Upload**.
 
 ## How to play
 
-The [user manual](docs/MANUAL.md) tells you how to use the acid synth, DRIFT, the beat machine, save and load, FUNC mode, MIX EDIT and sync.
+The [user manual](docs/MANUAL.md) tells you how to use the acid synth, DRIFT, KEYS, the beat machine, saving, FUNC mode, MIX EDIT and sync.
 
-The [quick reference guide](Acid_Drip_Quick_Reference_Guide.pdf) is a one-page summary.
+The [quick reference guide](Acid_Drip_Quick_Reference_Guide.pdf) is a short summary (PDF).
 
 ## Files in this repository
 
 | Folder or file | Contents |
 |----------------|----------|
-| `src/` | Firmware. One sketch folder for each version. |
+| `src/` | Firmware source (V6). Older versions are in the releases. |
 | `Acid_Drip_PCB_Kicad/` | KiCad files for the PCB |
 | `Front Panel Design/` | KiCad, Inkscape and DXF files for the front panel |
 | `Gerber_Files/` | Gerber files for the PCB and the front panel, ready to order |
 | `Parts_List/` | Parts list (PDF and Excel) |
+| `Acid_Drip_Quick_Reference_Guide.pdf` | Short summary of the controls |
 | `docs/MANUAL.md` | User manual |
 | `CHANGELOG.md` | Changes in each firmware version |
 

@@ -1,104 +1,82 @@
 /*
  * =====================================================================
- *              Acid Drip - RP2040 Acid Bassline Synthesizer
- *              Synthesis engine ported from reference "Badass Bass"
+ *        Acid Drip V6 — RP2040 groovebox: ACID + DRIFT + KEYS + DRUMS
+ *        Acid synthesis engine ported from reference "Badass Bass"
  * =====================================================================
  *
- * BUTTON LAYOUT (2 rows of 8 pads):
+ * TABS (all in this sketch folder — the folder name must match this file)
+ *   Acid_Drip_Drum_Acid_Drift_V6.ino  acid voice, sequencer, UI, saving
+ *   BeatMachine2.ino                  drum machine (see its header)
+ *   Drift.ino                         DRIFT voice — 16 engines
+ *   Keys.ino                          KEYS chords / looper / arp (see its header)
+ *   beats.h, sample0-7.h              drum patterns and samples
  *
+ * PADS (2 rows of 8) — acid screen
  *   ┌─────┬─────┬─────┬─────┬─────┬─────┬──────┬──────┐
- *   │  1  │  2  │  3  │  4  │  5  │  6  │  7   │  8   │
- *   │step │step │step │step │step │step │step  │step  │
- *   │ 1   │ 2   │ 3   │ 4   │ 5   │ 6   │ 7    │ 8    │
+ *   │  1  │  2  │  3  │  4  │  5  │  6  │  7   │  8   │   steps 1-8
  *   ├─────┼─────┼─────┼─────┼─────┼─────┼──────┼──────┤
- *   │  9  │ 10  │ 11  │ 12  │ 13  │ 14  │  15  │  16  │
- *   │KEY  │RIFF │SOUND│WALK │ FX  │TEMPO│PLEN  │PAT>  │
+ *   │  9  │ 10  │ 11  │ 12  │ 13  │ 14  │  15  │  16  │   steps 9-16
+ *   │MODE │RIFF │SOUND│WALK │ FX  │TEMPO│PLEN  │PAT>  │   (FUNC labels)
  *   └─────┴─────┴─────┴─────┴─────┴─────┴──────┴──────┘
- *   (bottom row labels only visible in FUNC mode)
  *
-
- * PAD FUNCTIONS (normal mode):
- *   Short press         : Toggle step on/off
- *   Long press ×1       : Toggle accent
- *   Long press ×2       : Toggle glide
- *   Hold + CUT pot      : Set step note (scale-quantised)
- *   All 16 pads are full steps — no dedicated buttons
+ * STEP EDIT
+ *   Short press         : step on/off
+ *   Hold & release      : accent (no pot moved while held)
+ *   Hold + CUT pot      : step note (scale-quantised)
+ *   Hold + RES pot      : slide OUT of this step: OFF / 303 / MED / LNG / STP
+ *   Hold + DCY pot      : bar condition ALL / NOT4 / 1:2 / 4:4
+ *   (while a step is held the pots edit only that step)
  *
- * CHORD: PLAY (pads 1+2 simultaneously):
- *   Start / Stop sequencer
- *   Long hold (1s+)     : Factory reset
+ * CHORDS
+ *   1+2       PLAY/STOP the engine on screen (fires on release)
+ *             hold 1-4 s, let go = RESET ALL (screen says RESET ALL?);
+ *             hold past 4 s = cancelled. Not on KEYS. Save slots are kept.
+ *   7+8       FUNC mode on/off (also exits FX assign)
+ *   7+8 held + tap pad 3-6   load slot 1-4 (acid + DRIFT + drums + KEYS)
+ *   7+8 held + hold pad 3-6  save slot 1-4 (1 s)
+ *   1+9       acid SETTINGS page: CUT = DPTH (env depth), RES = TONE
+ *             (brightness ceiling), DCY = SPD (env speed)
+ *   9+10      DRUMS screen (and back)
+ *   9+10+11   synth screens ACID -> DRIFT -> KEYS -> ACID
+ *   12+13     press together: pattern CHAINING (pads 3-6 build the chain)
+ *   15+16     MIX EDIT: CUT = acid level, RES = DRIFT, DCY = drums
+ *   11+12+13+14 hold 1 s: Acid Walks (hidden bank of 8 classic-acid patterns)
  *
- * CHORD: FUNC (pads 7+8 simultaneously):
- *   Toggle FUNC mode on/off
- *   Exits FX assign sub-mode if active
+ * FUNC MODE (7+8) — bottom row picks the page, top row pads 1-8 choose:
+ *   9  MODE   1-3 synth swing OFF/HALF/FULL (synths follow the drum SWNG
+ *             knob), 4-5 acid env CLASSIC/CLEAN, 6 accent sweep on/off,
+ *             7 accent strength LOW/MED/HIGH, 8 DRIVE (into the filter)
+ *   10 RIFF   ROLL TALK FUNK MINI JUMP RAVE POLY DARK
+ *   11 SOUND  SAW SQR SSAW PWM CSAW CSQR CSIN SUBSQ
+ *   12 WALK   OFF BOUNCE PROG TURN LIFT ROTATE MUTATE RANDOM
+ *   13 FX     FX ASSIGN: pick an effect on pads 1-8 (None, Oct Up,
+ *             Retrigger, Stutter, Maj/Min/Dom7/Dim Step), then tap steps
+ *             1-16 to assign it. Long-hold pad 1 = clear all.
+ *   14 TEMPO  100 110 120 128 133 138 145 160, or tap the TEMPO pad
+ *   15 PLEN   pattern length: top row 1-8, bottom row 9-16
+ *   16 PAT>   FWD CW ALT REV SKIP2 SKIP3 PING RND
  *
- * SAVE / LOAD (while holding pads 7+8):
- *   Tap pad 3/4/5/6     : Load slot 1/2/3/4 — restores acid pattern, DRIFT,
- *                         and drum beat together, whichever of the three
- *                         actually have data saved in that slot
- *   Hold pad 3/4/5/6    : Save slot 1/2/3/4 (1 second hold) — captures
- *                         acid + DRIFT + drums together into that slot,
- *                         whatever each currently has dialled in. Same
- *                         gesture works from the drum screen too — either
- *                         screen saves/loads all three.
- *   Slot status shown as dots top-right of screen (yellow=saved, grey=empty)
+ * DRIFT SCREEN — FUNC pages SND1 SND2 FOLW ECHO VERB PATT EVOL REC.
+ *   Pots: CUT = octave, RES = per-engine AMOUNT, DCY = decay.
+ *   REC records pot movement into the loop.
  *
- * FUNC MODE (pads 7+8 to enter/exit):
- *   Bottom row pads 9-16 select a function (labels shown on screen):
- *     Pad 9  = KEY    — top row pads 1-8 select root note (C D Eb F G Ab Bb B)
- *     Pad 10 = RIFF   — pads 1-8 select preset riff pattern (DFLT/SQNCE/FUNK/MINI/JUMP/RAVE/SYNC/DARK)
- *     Pad 11 = SOUND  — top row pads 1-8 select synth voice
- *     Pad 12 = WALK   — top row pads 1-8 select note walk mode
- *                        p1=OFF  p2=4TH    p3=OCTWAVE p4=5TH
- *                        p5=BOUNCE  p6=MIN3RD  p7=VAMP3  p8=RANDOM
- *     Pad 13 = FX     — enters FX ASSIGN sub-mode
- *     Pad 14 = TEMPO  — top row pads 1-8 select preset BPM (100/110/120/128/133/138/145/160)
- *                        tap TEMPO pad repeatedly to set BPM by tap-tempo
- *     Pad 15 = PLEN   — top row pads 1-8 set length 1-8
- *                        bottom row pads 9-16 set length 9-16
- *     Pad 16 = PAT>   — top row pads 1-8 select pattern play mode:
- *                        p1=FWD  p2=CW (fwd then rev)  p3=ALT (odd/even)  p4=REV
- *                        p5=SKIP2 (every 2nd)  p6=SKIP3 (every 3rd)  p7=PING  p8=RND
+ * SAVING
+ *   The whole session (patterns, sounds, tempo, MODE/settings, MIX, drums,
+ *   KEYS, DRIFT) is saved automatically and restored at power-on, stopped.
+ *   Dot top-right: GREEN = saved, safe to switch off; ORANGE = not yet.
+ *   It saves ~3 s after you stop tweaking — while playing too, in acid's
+ *   gaps (at most every 30 s) — or ~1 s after everything is stopped.
  *
- * FX ASSIGN SUB-MODE (FUNC → pad 13):
- *   Phase 1: press top-row pads 1-8 to select an effect:
- *     Pad 1=None  Pad 2=Oct Up  Pad 3=Retrigger  Pad 4=Stutter
- *     Pad 5=Maj Step  Pad 6=Min Step  Pad 7=Dom7 Step  Pad 8=Dim Step
- *   Phase 2: press any pad 1-16 to assign that effect to that step
- *   Tap selected FX pad again to deselect
- *   Long-hold pad 1 = clear all step effects
- *   Pads 7+8 chord = exit FX assign to main screen
- *
- * EASTER EGG: ACID WALKS (pads 11+12+13+14, hold 1s):
- *   Toggles a hidden bank of 8 patterns inspired by classic acid/house
- *   tracks, each with its own preset key/tempo/length/sound.
- *   Pads 1-8 select a pattern. FUNC mode, FX assign, and drum mode all
- *   continue to work normally while active. Hold the same chord again
- *   to exit back to the normal pattern.
- *
- * ACCENT EDIT (pads 15+16, hold 1s):
- *   Toggles a mode where CUT/RES/DCY tune the accent envelope itself
- *   instead of the live filter:
- *     CUT = accent peak cutoff boost   RES = accent peak resonance boost
- *     DCY = accent decay-time (CCW=short/snappy, CW=long/dramatic)
- *   Normal CUT/RES/DCY values freeze while tuning. Hold the chord again
- *   to exit — settings save to EEPROM automatically and persist across
- *   power cycles until changed again.
- *
- * WIRING:
+ * WIRING (current board — next revision moves TFT RST to RUN, SYNC to GP8)
  *   TFT   : SCK=GP6, SDA=GP7, RST=GP8, DC=GP10, CS=GP13
  *   Pots  : CUT=GP26, RES=GP27, DCY=GP28
- *   Sync  : IN=GP2 (hold pad 14 at power-on to boot into Sync In mode)
- *   Audio : GP15 (100R + 10nF RC filter to output jack)
- *
- *   Pads (top row, steps 1-8 / FUNC apply):
- *     GP14=pad1  GP12=pad2  GP11=pad3  GP16=pad4
- *     GP17=pad5  GP19=pad6  GP20=pad7  GP21=pad8
- *
- *   Pads (bottom row, steps 9-16 / FUNC select):
- *     GP0=pad9   GP1=pad10  GP3=pad11  GP4=pad12
- *     GP5=pad13  GP9=pad14  GP18=pad15 GP22=pad16
- *
+ *   Audio : GP15 = acid (Mozzi PWM); GP2 = drums + DRIFT + KEYS (DMA PWM,
+ *           4x oversampled). Mixed on the PCB through the level pot —
+ *           see the schematic for the output filter.
+ *   Sync  : hold pad 14 at power-on to boot into Sync mode (uses GP2)
+ *   GP23  : held high = Pico regulator in low-noise mode (see setup())
+ *   Pads, top row    : GP14=1  GP12=2  GP11=3  GP16=4  GP17=5  GP19=6  GP20=7  GP21=8
+ *   Pads, bottom row : GP0=9   GP1=10  GP3=11  GP4=12  GP5=13  GP9=14  GP18=15 GP22=16
  * =====================================================================
  */
 
@@ -113,6 +91,14 @@
 #define MOZZI_CONTROL_RATE   256
 
 #include <Mozzi.h>
+// Forward declaration: the Arduino IDE auto-generates function prototypes near
+// the top of the sketch; sessionBuild(SessionBlock&)'s needs the type to exist.
+struct SessionBlock;
+// Same reason for these: the IDE's auto-prototypes for functions taking them by
+// reference (patchFill/Apply, mixFill/Apply, filterFill/Apply, liveBuild, and
+// the drum/KEYS fill/apply in the other tabs) land above their definitions.
+struct Patch; struct MixSettings; struct FilterSettings; struct LiveBlock;
+struct BmPatch; struct KySlot;
 #include <SPI.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_ILI9341.h>
@@ -162,6 +148,18 @@ volatile uint32_t bench0_avgUs  = 0;
 volatile uint32_t bench0_maxUs  = 0;
 volatile uint32_t bench0_callHz = 0;
 
+// DRIFT REC automation save block. Defined up here, ABOVE the first function
+// in the file, on purpose: the Arduino IDE auto-generates prototypes for
+// every function and inserts them just before the first function body, so
+// any function taking this struct (ch2AutoXFill / ch2AutoXLoad) gets a
+// prototype that must already see the type. Don't move it back down.
+#define CH2_AUTO_LEN    64     // 4 bars x 16 steps; storage index = bar*16 + step
+struct Ch2AutoX {
+  uint8_t valid;               // CH2AUTOX_VALID
+  uint8_t bars;                // 1, 2 or 4
+  uint8_t val[3][CH2_AUTO_LEN];
+};
+
 // Call at the very top of updateAudio(), before any early return, so
 // silent/idle samples still count — an average that only sees "busy"
 // samples would understate real headroom.
@@ -182,7 +180,9 @@ static inline void __not_in_flash_func(benchAudioExit)(uint32_t t0) {
     bench0_maxUs = bench0_maxUsInWindow;
     uint32_t now  = time_us_32();
     uint32_t span = now - bench0_windowStart;   // real elapsed us this window
-    bench0_callHz = span ? (bench0_callsInWindow * 1000000UL) / span : 0;
+    // 64-bit: 16384 * 1e6 overflows uint32 — that wrap is why this read
+    // "3499Hz" while audio was in fact running at the full 16384Hz.
+    bench0_callHz = span ? (uint32_t)(((uint64_t)bench0_callsInWindow * 1000000ULL) / span) : 0;
     bench0_windowStart   = now;
     bench0_callsInWindow = 0;
     bench0_sumUsInWindow = 0;
@@ -194,11 +194,62 @@ static inline void __not_in_flash_func(benchAudioExit)(uint32_t t0) {
 // ── Beat Machine 2 — forward declarations ────────────────────────────
 extern bool   bmMode;
 extern bool   bmFullDirty;
+extern bool   bmDotsDirty;     // drum-screen slot-dot repaint (deferred-commit indicator)
 extern void   bmInit();
 extern void   bmUpdateControl();
 extern void   bmDoDraw();
 extern void   bmStartAudio();
 int32_t       __not_in_flash_func(ch2RenderSample)();   // DRIFT render — defined in Drift.ino; RAM-resident, see there
+int32_t       __not_in_flash_func(kyRenderSample)();    // KEYS render — defined in Keys.ino; RAM-resident
+extern volatile bool kyMode;   // KEYS screen is showing (Keys.ino)
+extern void   kyInit();
+extern void   kyEnter();
+extern void   kyUpdateControl();
+extern void   kyDoDraw();
+extern volatile bool kyFullDirty;
+extern void   kyStepHook();     // KEYS looper/ARP clock — every sequencer step
+extern void   kyLoopResync();   // KEYS looper — transport (re)start
+extern void   kyService();      // KEYS — every control tick, any screen
+extern bool   kyLoopWantsClock(); // KEYS loop is recording/playing — keep the shared clock running
+// ── TIMING ENGINE (see AUDIO EVENT QUEUE in BeatMachine2.ino) ──────────
+extern void   aqPush(uint8_t type, uint32_t t, uint8_t c, uint16_t b, uint32_t a);
+extern void   aqServiceSync();     // sync mode: apply due events on core 0
+// Master clock. Every 16th has an IDEAL time — its grid time plus swing on
+// odd 16ths — stamped into gStepTimeUs before advanceStep() runs, and
+// gEvT/gEvTValid let anything triggered inside that step (drums, DRIFT,
+// KEYS loop/ARP) schedule from it instead of "whenever this got noticed".
+volatile uint32_t gStepTimeUs = 0;   // ideal (swung) time of the step being processed
+uint32_t gEvT = 0;
+bool     gEvTValid = false;
+uint32_t gStepIdx = 0;               // index of the NEXT step since PLAY (0 = even)
+volatile uint8_t gSwingPct = 0;      // master-clock swing (all engines). Kept at 0: SWNG is drums-only (BeatMachine2 bmTriggerStep)
+// SYNTH SWING (Dec 2026): acid, DRIFT and KEYS ARP/loop follow the drum SWNG
+// knob, scaled by this setting (filter page, pad 15; saved with the filter
+// settings). The clock and the step display stay straight; only the NOTES
+// on swung 16ths move — DRIFT/KEYS via their event timestamps, acid via a
+// sample-counted deferred trigger (acidPrepTrig / acidApplyTrig).
+uint8_t  gSynthSwing      = 0;          // 0 OFF, 1 HALF, 2 FULL
+uint32_t gSynthSwingOffUs = 0;          // this step's synth delay (0 on even 16ths)
+uint32_t gSynthSwingAmtUs = 0;          // the swing delay itself (for step lengths)
+extern byte bmStoredSwing; extern bool bmPlaying; extern byte bmDrumPos;
+struct AcidTrig {
+  uint8_t  kind;            // 0 none, 1 note, 2 rest
+  bool     slideIn, accent, slideOut;
+  uint16_t f; int32_t fQ8; uint32_t blepInv;
+  float    slideK, slideLog, slideTgtLog;
+  int16_t  envCut, envRes, accVol;
+};
+static AcidTrig gAcidTrig;
+static volatile uint16_t gAcidTrigCnt = 0;      // samples to go (0 = nothing pending)
+uint32_t gAcidStepUs = 0, gAcidStepLenUs = 0;   // acid's own (swung) step start/length, for FX
+void acidApplyTrig();                           // defined after triggerNote()
+static void acidPrepTrig(uint8_t freqIdx, bool accent, bool slideIn, uint8_t slideLen, bool slideOut);
+
+static inline uint32_t evNowT() { return gEvTValid ? gEvT : micros(); }
+extern bool   kySlotHasData[4];
+extern void   kyCheckSlots();
+extern void   kySavePatch(uint8_t slot);
+extern void   kyLoadPatch(uint8_t slot);
 extern bool   bmAlarmStarted;  // true once GP2 audio hardware is initialized —
                                // gates every bmFillDrumBuffer call (NOT debug)
 extern void   bmClearPadState();
@@ -409,8 +460,17 @@ bool     gPotCtxReArm = false;
 // the soft-clip limiter that DRIFT and drums already have (see the acid
 // gain block in updateAudio), which buys the same clean headroom they
 // use — so the special case can go entirely.
-#define MIX_UNITY       170   // all three engines: unity at 2/3 travel
-uint8_t  mixAcidLevel  = MIX_UNITY;   // 0-255 raw pot position — persisted/displayed as-is
+#define MIX_UNITY       170   // DRIFT and drums: unity at 2/3 travel, boost above
+// ACID: unity at the TOP — attenuate-only. Tried symmetric (unity at 2/3 +
+// soft-clip boost above) and measured it: acid's output stage already swings
+// rail to rail (its VCA is a DC shift into the 0/255 clip, not a multiply),
+// so any gain other than exactly 1.0 engaged the soft clip and SQUASHED the
+// peaks (128 -> ~105). Result: acid was loudest at exactly 2/3 and got
+// slightly QUIETER above it (-1.5 dB just past 2/3, -0.1 dB at full) — the
+// "never gets loud / feels reversed" pot. Software can't make a full-scale
+// 8-bit pin louder; it can only stop making it quieter.
+#define MIX_UNITY_ACID  255
+uint8_t  mixAcidLevel  = MIX_UNITY_ACID;   // 0-255 raw pot position — persisted/displayed as-is
 uint8_t  mixDriftLevel = MIX_UNITY;
 uint8_t  mixDrumLevel  = MIX_UNITY;
 // Derived Q8 gain constants actually applied at audio rate (256 = unity).
@@ -429,19 +489,68 @@ uint16_t mixDrumGainQ8  = 256;
 // travel becomes -12 dB instead of -6, quarter travel -24 instead of -12.
 // That spreads the useful range across the whole sweep, which is the
 // single biggest reason these pots felt hard to set.
-static uint16_t mixGainFor(uint8_t level, uint8_t unity) {
+//
+// ABOVE unity the boost is dB-linear up to maxDb at full travel. It used to
+// be a linear 1.0-1.5x (+3.5 dB) applied AFTER the drum bus's soft clip and
+// then clipped AGAIN on the GP2 sum — a loud kick already sat on the clip
+// knee, so full travel bought ~1 dB. That's the "drums quiet even with MIX
+// on full" problem. Drums and DRIFT now get +12 dB of real boost feeding the
+// bus limiter (bmBusLimit below), which turns it into genuine loudness.
+// Acid has no boost at all — see MIX_UNITY_ACID.
+#define MIX_MAX_DB_BUS   12.0f
+static uint16_t mixGainFor(uint8_t level, uint8_t unity, float maxDb) {
   if (level >= unity) {
     if (unity >= 255) return 256;                                  // no room to boost
-    uint32_t over = ((uint32_t)(level - unity) * 128U) / (255U - unity);
-    return (uint16_t)(256 + over);                                 // unity .. ~1.5x
+    float db = maxDb * (float)(level - unity) / (float)(255 - unity);
+    return (uint16_t)(256.0f * powf(10.0f, db / 20.0f) + 0.5f);    // unity .. +maxDb
   }
   uint32_t norm = ((uint32_t)level * 256U) / unity;                // 0..255 below unity
   return (uint16_t)((norm * norm) >> 8);                           // square law
 }
 void recomputeMixGains() {
-  mixAcidGainQ8  = mixGainFor(mixAcidLevel,  MIX_UNITY);
-  mixDriftGainQ8 = mixGainFor(mixDriftLevel, MIX_UNITY);
-  mixDrumGainQ8  = mixGainFor(mixDrumLevel,  MIX_UNITY);
+  mixAcidGainQ8  = mixGainFor(mixAcidLevel,  MIX_UNITY_ACID, 0.0f);   // attenuate-only
+  mixDriftGainQ8 = mixGainFor(mixDriftLevel, MIX_UNITY, MIX_MAX_DB_BUS);
+  mixDrumGainQ8  = mixGainFor(mixDrumLevel,  MIX_UNITY, MIX_MAX_DB_BUS);
+}
+
+// ── BUS LIMITER ─────────────────────────────────────────────────────
+// Replaces the two stacked static soft-clips (drum bus, then drums+DRIFT
+// sum). A soft clip only bends peaks — it can't make anything louder, and
+// stacked twice it ate any boost you gave it. This is a real peak limiter:
+// instant attack (a sample that would exceed the ceiling sets the gain so
+// it lands exactly ON the ceiling — no overs, nothing to clip), ~60 ms
+// release back to unity. Push drums into it and the quiet parts of every
+// hit (body, tail, ghost notes) come up while peaks stay put — that's what
+// actually sounds louder. Heavier settings pump DRIFT under the kick, like
+// any bus compressor; back the faders off if you don't want that.
+// Each output path owns its own state (GP2 on core 1, sync-mode GP15 on
+// core 0 — never both at once). Inline so it lands in the RAM callers.
+#define BUS_LIM_CEIL     30000     // ~ -0.8 dBFS
+#define BUS_LIM_REL_SH      10     // release: 1/1024 per sample ≈ 62 ms at 16384 Hz
+// Final bus stage, no memory: linear to BUS_SC_KNEE, then a smooth curve that
+// approaches BUS_SC_CEIL. Unlike the limiter it never turns the WHOLE bus down
+// for 60 ms after a peak, so a loud kick can't make KEYS/DRIFT pump. The
+// limiter below now runs on the DRUMS alone, before they are summed.
+#define BUS_SC_KNEE 20000
+#define BUS_SC_CEIL 32000
+static inline int32_t __not_in_flash_func(busSoftClip)(int32_t x) {
+  uint32_t a = (uint32_t)((x < 0) ? -x : x);
+  if (a <= BUS_SC_KNEE) return x;
+  uint32_t e = a - BUS_SC_KNEE; if (e > 300000u) e = 300000u;       // keeps e*r inside 32 bits
+  const uint32_t r = BUS_SC_CEIL - BUS_SC_KNEE;
+  int32_t y = (int32_t)(BUS_SC_KNEE + (e * r) / (e + r));
+  return (x < 0) ? -y : y;
+}
+static inline int32_t __not_in_flash_func(bmBusLimit)(int32_t x, uint32_t &gQ16) {
+  int32_t y  = (int32_t)(((int64_t)x * (int64_t)gQ16) >> 16);
+  int32_t ay = (y < 0) ? -y : y;
+  if (ay > BUS_LIM_CEIL) {
+    uint32_t ax = (uint32_t)((x < 0) ? -x : x);
+    gQ16 = ((uint32_t)BUS_LIM_CEIL << 16) / ax;       // hardware divider, only when over
+    y    = (x < 0) ? -BUS_LIM_CEIL : BUS_LIM_CEIL;
+  }
+  gQ16 += (65536U - gQ16) >> BUS_LIM_REL_SH;           // release toward unity
+  return y;
 }
 
 
@@ -550,6 +659,25 @@ Adafruit_ILI9341 tft = Adafruit_ILI9341(&SPI, TFT_DC, TFT_CS, TFT_RST);
 // NOTE FREQUENCY TABLE
 // =====================================================================
 // Placed in RAM (see updateAudio comment) — avoids XIP contention with core 1's SPI traffic
+// CONCERT_TUNING 1: A=440 equal temperament. The original table (0) sits
+// ~82 cents SHARP of concert pitch — the note labelled C plays almost a C#.
+// Harmless alone, wrong against any other instrument (sync mode!). Values
+// are 2*round(4*Hz), so the "/2" both voices apply is exact: acid
+// (16-bit phase) = Hz, DRIFT (32-bit phase) = 4x Hz — the two stay exactly
+// locked as before; max error vs ideal is 5.1 cents (lowest notes,
+// limited by acid's integer phase increment). Index 24 = C3 (130.81 Hz),
+// the nearest concert C to the old pitch, so the register barely moves.
+// Set 0 to restore the original table for an A/B.
+#define CONCERT_TUNING 1
+#if CONCERT_TUNING
+const uint16_t __not_in_flash("audiotables") noteFreq[60] = {
+  262,278,294,312,330,350,370,392,416,440,466,494,
+  524,554,588,622,660,698,740,784,830,880,932,988,
+  1046,1108,1174,1244,1318,1396,1480,1568,1662,1760,1864,1976,
+  2094,2218,2350,2490,2638,2794,2960,3136,3322,3520,3730,3952,
+  4186,4434,4698,4978,5274,5588,5920,6272,6644,7040,7458,7902,
+};
+#else
 const uint16_t __not_in_flash("audiotables") noteFreq[60] = {
   274,291,308,326,346,366,388,411,436,461,489,518,
   549,581,616,652,691,732,776,822,871,923,978,1036,
@@ -557,6 +685,7 @@ const uint16_t __not_in_flash("audiotables") noteFreq[60] = {
   2195,2325,2463,2610,2765,2930,3104,3288,3484,3691,3910,4143,
   4389,4650,4927,5220,5530,5859,6207,6577,6968,7382,7821,8286,
 };
+#endif
 
 // =====================================================================
 // WAVETABLES
@@ -656,7 +785,7 @@ const int soundRange[11][4] = {
   // were also wrong: those rows are 0->1020, i.e. not reversed at all.
   {718,200,  70,1020},   // 0  SAW+LPF
   {670,260,  80,670},    // 1  SQR+LPF
-  {670,0,    0,1020},    // 2  SINE+LPF
+  {718,200,  70,1020},   // 2  SSAW+LPF (was SINE+LPF — a filter has nothing to work on with a sine)
   {670,270,  80,1020},   // 3  NOISE+LPF
   {1020,250, 0,1020},    // 4  CSAW  — RES reversed
   {1023,0,   0,1023},    // 5  CSQR  — RES reversed
@@ -683,6 +812,34 @@ volatile int32_t  gFreqFP    = 287 << 8;  // 8.8 fixed-point; gFreq = gFreqFP >>
 volatile int32_t  gGlideStep = 0;
 volatile bool     gGlide     = false;
 volatile bool     gPorta     = false;     // portamento — reserved for future use
+// ── 303 SLIDE ENGINE ────────────────────────────────────────────────
+// Slide is an RC lag in PITCH (log-frequency), like the 303's slide cap:
+// fast at first, easing into the target. Control rate steps it in log2
+// space; the audio path interpolates linearly between control ticks so
+// there's no 4ms staircase. All of this lives on core 0 (updateControl and
+// updateAudio never preempt each other), so no volatile/locking needed.
+static float    gSlideLog    = 0.0f;   // current pitch, log2(freq Q8)
+static float    gSlideTgtLog = 0.0f;   // target pitch,  log2(freq Q8)
+static float    gSlideK      = 0.2f;   // per-control-tick approach factor
+static int32_t  aFreqQ8      = 287 << 8;   // audio-side freq, Q8 (owned by audio)
+static int32_t  gFreqQ8End   = 287 << 8;   // where the audio ramp stops this tick
+static int32_t  gFreqQ8Ramp  = 0;          // per-sample Q8 increment
+static uint8_t  cntFrac      = 0;          // fractional phase (Q8) for the ramp
+bool     gSlideOut    = false;   // last played step slides into the next one
+uint8_t  gSlideOutLen = 0;       // ...with this length code
+bool     gSlideHold   = false;   // gate held: amp decay paused (303 legato)
+bool     gAcidStepOn  = false;   // current step actually sounded (condition passed)
+// Pattern-pass counter for step bar conditions. A "bar" here is one pass
+// through the pattern, counted from the first pattern start after PLAY —
+// so on an 8-step pattern, 1:2 means every other time round.
+uint16_t gPass       = 0;
+bool     gPassArmed  = false;
+bool     gPassPartial= false;   // steps played before the first pattern start (REV, resumes)
+// Slide time constants (ms) for codes 0..2; code 3 = synced to step length.
+// ~3 tau = "basically there": 303 ≈ 55ms, MED ≈ 120ms, LNG ≈ 270ms.
+static const uint8_t SLIDE_TAU_MS[3] = {18, 40, 90};
+static const char* const SLIDE_NAMES[5]  = {"OFF","303","MED","LNG","STP"};
+static const char* const COND_NAMES[4]  = {"ALL","NOT4","1:2","4:4"};
 volatile uint8_t  gPortaSpeed= 4;
 
 volatile int16_t  gCutoff           = 64;
@@ -714,6 +871,55 @@ volatile int16_t  gVolSub    = 500;
 volatile int16_t  gEnvCutoff = 0;    // envelope filter boost — peaks on note-on, decays with DCY
 volatile int16_t  gEnvRes    = 0;    // accent resonance envelope boost — peaks on accented note-on, decays with DCY
 volatile bool     gAccentActive = false;  // true while the current note's accent envelope is decaying
+// ACCENT SWEEP (Dec 2026). On a real 303 the accent envelope charges a
+// capacitor, so accents close together STACK: each pushes the cutoff a bit
+// higher than the last (the rising "wow" on accent runs). Every accent adds
+// a share of the remaining headroom to gAccSweep; it drains between them.
+// Added straight onto the cutoff in computeAcidSample(). Always on.
+#define ACC_SWEEP_MAX     72      // cutoff units at full charge
+#define ACC_SWEEP_CHARGE  96      // Q8 share of headroom per accent (~37%)
+#define ACC_SWEEP_TAU_MS  300     // drain time constant
+volatile int16_t  gAccSweep = 0;
+volatile bool     gAccSweepOn = true;     // MODE pad 6
+static inline void __not_in_flash_func(accSweepCharge)() {
+  if (!gAccSweepOn) return;
+  gAccSweep += (int16_t)(((ACC_SWEEP_MAX - gAccSweep) * ACC_SWEEP_CHARGE) >> 8);
+}
+// ── MODE page (FUNC page 1; was KEY, then a post-filter DRIVE that was
+// inaudible — the filter already hard-clips its output at full scale, so a
+// clipper after it had nothing left to do). All saved with the filter
+// settings (FilterSettings.modeBits).
+//   pads 1-3 synth swing OFF/HALF/FULL   pads 4-5 env CLASSIC/CLEAN
+//   pad 6 accent sweep on/off            pad 7 accent LOW/MED/HIGH (cycles)
+//   pad 8 DRIVE on/off
+// DRIVE pushes the signal ACID_DRIVE_IN harder INTO the filter (LPF sounds),
+// so the resonance and the output clip bite earlier — an overdriven filter,
+// not a pedal after it. Comb sounds have no LPF and are unaffected.
+volatile bool    gAcidDriveOn = false;
+#define ACID_DRIVE_IN  640                 // Q8 filter-input gain when on (2.5x)
+// Accent strength. Measured (host render): the accent's cutoff PEAK already
+// sits above the TONE ceiling (gHpCutMax) at MED, so scaling the peak changes
+// nothing. Strength therefore sets what the ceiling doesn't hide: how LONG the
+// accent sweep stays open (decay divisor; lower = longer), how much resonance
+// it adds, and — CLEAN only — how much louder it is. (CLASSIC's "volume" is a
+// DC shift into the clipper: a bigger shift pins more of the wave on the rail
+// and comes out QUIETER, so CLASSIC keeps the original -60.)
+volatile uint8_t gAccentLvl = 1;           // 0 LOW, 1 MED (= the original), 2 HIGH
+static const int16_t __not_in_flash("audiotables") ACC_VOL[3]    = {-30, -60, -90};
+static const int16_t __not_in_flash("audiotables") ACC_RES[3]    = {120, 200, 300};
+static const uint8_t ACC_DCY[3] = {16, 10, 5};    // accent filter-env decay divisor
+// The TONE ceiling (gHpCutMax) caps the cutoff, and normal notes already reach
+// it — so an accent (and the accent sweep) could open the filter no further.
+// An accent now LIFTS the ceiling for as long as its own envelope lasts: lift =
+// accent env x ACC_LIFT_Q8[strength] + the sweep charge, capped absolutely at
+// ACID_HP_ACC_CEIL (TONE itself already goes to 190 safely).
+static const int16_t __not_in_flash("audiotables") ACC_LIFT_Q8[3] = {40, 72, 112};
+#define ACID_HP_ACC_CEIL 210
+extern volatile bool gAcidEnvClean;   // defined with the acid output stage below
+static const int16_t __not_in_flash("audiotables") ACC_CUT_Q8[3] = {320, 512, 768};   // accent cutoff peak x1.25 / x2 / x3
+static inline int16_t accEnvCut()   { return (int16_t)min(((int)gEnvCutNorm * ACC_CUT_Q8[gAccentLvl % 3]) >> 8, 255); }
+static inline int16_t accVolSub()   { return gAcidEnvClean ? ACC_VOL[gAccentLvl % 3] : (int16_t)-60; }
+static inline int16_t accRes()      { return ACC_RES[gAccentLvl % 3]; }
 volatile uint8_t  gSound     = 0;
 volatile uint8_t  gEffect    = 0;
 volatile int16_t  gDecaySpeed= 2;
@@ -749,6 +955,11 @@ volatile int16_t filtA2 = 0, filtB2 = 0;
                                // hard-clipped peak SCREAMS (303-style) rather than just resonating.
                                // Front-panel RES pot drives up to here (see gAcidResCoeffQ8).
 volatile int32_t HA1 = 0, HB1 = 0, HA2 = 0, HB2 = 0;   // Q8 states
+// SOUND change / pattern or walk load used to zero all acid filter memory
+// (and the filter envelope) on the spot — mid-note that's an instant jump
+// in the waveform: a click. Now it's flagged and done at the start of the
+// next non-legato note, where the new attack masks it (triggerNote()).
+volatile bool gAcidFiltReset = false;
 volatile int16_t gAcidResCoeffQ8 = 60;   // HP resonance coefficient (Q8), live from the front RES pot
 volatile int16_t gSlopeBlend = 255;      // HP filter slope: 0 = 12dB/oct (rounder), 255 = 24dB/oct (steeper). Fixed at 24dB now.
 volatile int16_t gHpCutMax   = ACID_HP_CUT_MAX;  // live HP cutoff ceiling = TONE/brightness (SETTINGS RES lane), 110..190
@@ -761,7 +972,64 @@ static inline int32_t acidSoftClip(int32_t x) {
   else               y = 127;
   return x < 0 ? -y : y;
 }
-static uint8_t   combBuf[256];
+static int8_t    combBuf[256];   // comb delay line — SIGNED, pre-envelope (see the comb case)
+// ── ACID VOICE v2 (Dec 2026) ───────────────────────────────────────────
+// Amp envelope mode (SETTINGS page, pad 16; saved with the filter settings):
+//  CLASSIC — the original Acid303 trick: the wave is shifted DOWN by gVolSub
+//            and clipped at 0, so notes "decay" by being clipped away, sit on
+//            the bottom rail between notes, and thump on every note-on.
+//  CLEAN   — a real VCA: the wave is SCALED by the same envelope, centred on
+//            silence. No thump, no clipped tails, real accent level, ~2x the
+//            usable headroom. Same decay timing either way.
+volatile bool    gAcidEnvClean = false;
+#define ACID_ENV_CLASSIC_TAG 0xC0       // FilterSettings.envMode values (anything else = CLASSIC)
+#define ACID_ENV_CLEAN_TAG   0xC1
+#define ACID_CLEAN_K  360               // CLEAN gain: s*amp*K>>16 (amp 225 at a normal note) — measured to
+                                        // match CLASSIC's audible (>60Hz) level; accents go ~3dB above
+volatile int16_t gCombFbQ8 = 0;         // comb feedback 0..243 (Q8), from the RES pot + accent
+static uint16_t  cnt2 = 0, cnt3 = 0;    // SUPERSAW's detuned saws (+/-9 cents)
+static uint8_t   cnt2Frac = 0, cnt3Frac = 0;
+static uint8_t   subFlip = 0;           // SUB SQUARE: toggles on every carrier wrap = exact octave down, phase-locked
+// PolyBLEP residual, Q15. t = phase (Q16), dt = phase increment per sample,
+// inv = 2^24/dt. Smooths the step at a waveform edge over one sample either
+// side so the naive saw/square/pulse stop aliasing (the gritty non-harmonic
+// "fizz" that sat only ~17dB under the note with the filter open).
+// NO DIVIDE here: inv comes from gBlepInv, worked out at control rate (and on
+// every note-on), so the RAM-resident audio path never calls the divide
+// routine. During a slide it lags by under a tick, which only nudges the
+// smoothing width a hair.
+volatile uint32_t gBlepInv = (1u << 24) / 523;
+static inline void acidBlepInvFor(uint32_t inc) { gBlepInv = (1u << 24) / (inc ? inc : 1); }
+static inline int32_t __not_in_flash_func(acidBlep)(uint16_t t, uint32_t dt, uint32_t inv) {
+  if (dt == 0 || dt >= 32768) return 0;
+  if (t < dt) {
+    int32_t x = (int32_t)(((uint32_t)t * inv) >> 9); if (x > 32767) x = 32767;
+    return 2 * x - ((x * x) >> 15) - 32768;
+  }
+  uint32_t r = 65536u - t;
+  if (r <= dt) {
+    int32_t x = (int32_t)((r * inv) >> 9); if (x > 32767) x = 32767; x = -x;
+    return ((x * x) >> 15) + 2 * x + 32768;
+  }
+  return 0;
+}
+static inline int16_t __not_in_flash_func(acidSaw)(uint16_t c, uint32_t dt, uint32_t inv) {     // falling saw +127..-128, jump +255 at wrap
+  return (int16_t)(127 - (c >> 8) + ((255 * acidBlep(c, dt, inv)) >> 16));
+}
+static inline int16_t __not_in_flash_func(acidSqr)(uint16_t c, uint32_t dt, uint32_t inv) {     // +100 first half, -100 second
+  return (int16_t)(((c < 32768) ? 100 : -100) + ((100 * acidBlep(c, dt, inv)) >> 15) - ((100 * acidBlep((uint16_t)(c + 32768), dt, inv)) >> 15));
+}
+// Final stage for every acid sound: s is the bipolar signal (nominal +/-127).
+static inline uint8_t __not_in_flash_func(acidOutEnv)(int32_t s) {
+  if (!gAcidEnvClean) {
+    int32_t v = s - gVolSub + 128;
+    return (uint8_t)(v < 0 ? 0 : (v > 255 ? 255 : v));
+  }
+  int32_t amp = 255 - gVolSub;               // 225 normal, 315 accent, 0 = silent (same timeline as CLASSIC)
+  if (amp <= 0) return 128;
+  int32_t v = (s * amp * ACID_CLEAN_K) >> 16;
+  return (uint8_t)(acidSoftClip(v) + 128);
+}
 static uint8_t   combPtr = 0;
 
 volatile uint32_t lfoPos   = 0;
@@ -770,9 +1038,8 @@ volatile uint8_t  phaseSw  = 128;
 
 volatile uint16_t vFreq[8];
 volatile uint16_t vCnt[8];
-volatile uint16_t subFreq = 144;  // Sub Square oscillator frequency = gFreq/2 (sound 9)
+volatile uint16_t subFreq = 144;  // (unused since v2 — the sub is derived from the carrier's wraps)
 volatile uint16_t subMix  = 0;    // Sub Square mix balance 0-1023 (sound 9)
-static uint16_t subCnt = 0;       // Sub Square phase accumulator
 volatile uint8_t  numV  = 1;
 volatile uint8_t  volStd= 128;
 volatile uint8_t  volClp= 128;
@@ -793,8 +1060,13 @@ struct Step {
   uint8_t note;
   bool    active;
   bool    accent;
-  bool    glide;
+  bool    glide;      // SLIDE OUT: this note is held and slides into the next
+                      // step that plays (303 semantics — see triggerNote())
   uint8_t effect;
+  uint8_t slideLen;   // 0=303 1=MED 2=LNG 3=STP (whole step) — only used if glide
+  uint8_t cond;       // bar condition, ordered by how often it plays:
+                      // 0=ALL  1=NOT4 (bars 1-3 of 4)  2=1:2 (every 2nd)  3=4:4 (bar 4 only)
+                      // (same bits and densities as the old 100/75/50/25 % chance)
 };
 
 struct Sequencer {
@@ -817,8 +1089,18 @@ struct Sequencer {
 };
 
 // =====================================================================
-// PRESET PATTERNS  (8 baked-in acid riffs, absolute semitones key=C)
+// PRESET PATTERNS
 // =====================================================================
+// PresetPattern (slide-INTO glide array) is still the layout the Acid
+// Walks below use. The RIFF presets have their own layout: flags use the
+// SAME bit layout as saved patches, so they can express everything a step
+// can do now —
+//   bit0 on   bit1 accent   bit2 slide OUT (303 rule)   bits3-4 slide length
+//   (0=303 1=MED 2=LNG 3=STP)   bits5-6 bar condition (0=ALL 1=NOT4 2=1:2 3=4:4)
+// Riffs v2 (Dec 2026): the v1 set all used the same C/Eb/F/G (+Bb) inside a
+// 7-semitone range, accented mostly on the beat (on top of the kick), and
+// 6 of their 22 slides went into rests (silent). RAVE — the one that got
+// used — is kept byte-for-byte; the other seven each do one distinct thing.
 #define NUM_PRESETS 8
 struct PresetPattern {
   uint8_t note[16];
@@ -826,24 +1108,29 @@ struct PresetPattern {
   uint8_t glide[16];
   uint8_t effect[16];
 };
+struct RiffPattern {
+  uint8_t note[16];
+  uint8_t flags[16];   // patch-style flags, see above
+  uint8_t effect[16];  // 0 none 1 OCT+ 2 RTRG 3 STUT 4-7 chord steps
+};
 
-const PresetPattern PRESETS[NUM_PRESETS] = {
-// P0: DFLT — original default riff
-{ {24,24,24,27,24,36,31,29,24,31,29,31,36,24,36,39}, {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1}, {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0}, {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0} },
-// P1: SQNCE — tight 8-step motif looped twice, accent-glide pairs on push notes
-{ {24,24,31,24,29,27,24,29,24,24,31,24,29,27,24,29}, {3,0,1,0,3,1,0,1,3,0,1,0,3,1,0,1}, {0,1,0,0,0,1,1,0,0,1,0,0,0,1,1,0}, {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0} },
-// P2: FUNK — sparse, punchy, lots of rests
-{ {24,24,24,27,24,24,31,24,29,24,24,27,24,31,29,24}, {3,0,0,1,0,1,3,0,3,0,0,1,0,1,1,3}, {0,0,0,0,0,0,0,0,0,0,0,1,0,0,1,0}, {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0} },
-// P3: MINI — hypnotic minimal loop with one accent shift
-{ {24,24,27,24,24,27,24,29,24,24,27,24,29,31,29,27}, {1,1,1,1,1,1,1,3,1,1,1,1,1,3,1,1}, {0,0,1,0,0,1,0,0,0,0,1,0,0,0,1,0}, {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0} },
-// P4: JUMP — octave leaps, big energy
-{ {24,36,24,36,27,39,27,31,24,36,29,36,24,34,36,24}, {3,1,1,1,3,1,1,1,3,1,1,1,3,1,1,3}, {0,0,0,1,0,0,0,0,0,0,1,0,0,0,1,0}, {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0} },
-// P5: RAVE — pumping 16th notes, heavy accents, octave hits, all active
-{ {24,36,24,27,36,24,34,36,24,36,27,36,29,36,34,39}, {3,1,3,1,3,1,3,1,3,1,3,1,3,1,3,3}, {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0}, {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0} },
-// P6: SYNC — syncopated off-beat accents and rests
-{ {24,24,24,29,27,24,31,29,24,27,24,29,31,31,34,36}, {0,3,0,1,3,0,1,1,0,3,0,1,3,0,1,3}, {0,0,0,0,0,0,1,0,0,0,0,1,0,0,0,0}, {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0} },
-// P7: DARK — sparse minor, chromatic Ab passing note at step 13, rests give space to brood
-{ {24,24,27,24,29,27,24,29,24,27,24,27,32,31,29,27}, {3,0,1,0,3,1,0,1,3,1,0,1,3,1,1,3}, {0,1,0,0,0,1,1,0,0,0,0,1,0,0,1,0}, {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0} },
+const RiffPattern PRESETS[NUM_PRESETS] = {
+// R0: ROLL — rolling 16ths: root pedal, 3-3-2 accent groove (off the kick), two short slide phrases
+{ {24,24,36,24,24,27,29,24,24,24,36,34,31,24,27,24}, {3,1,1,3,1,5,3,1,3,1,1,7,1,1,7,1}, {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0} },
+// R1: TALK — the squelch showcase: stepwise line, slides chained into phrases (incl. MED), rests to breathe, last note every 2nd bar
+{ {24,27,31,29,24,24,36,34,24,24,27,24,31,34,36,31}, {3,5,13,1,0,5,7,1,3,5,1,0,13,5,3,65}, {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0} },
+// R2: FUNK — sparse syncopation: off-beat accents, ghost notes every 2nd bar, a bar-4 pickup, octave pops, a retrigger roll
+{ {24,24,24,36,24,24,27,29,24,24,36,24,24,34,36,31}, {3,0,65,3,0,1,5,3,0,1,65,3,0,5,3,97}, {0,0,0,0,0,0,0,0,0,0,0,2,0,0,0,0} },
+// R3: MINI — hypnotic near-static loop that changes across 4 bars: bar conditions on a handful of steps
+{ {24,24,24,27,24,24,27,24,24,24,24,27,24,29,27,24}, {3,1,65,1,1,33,5,1,1,65,3,1,1,97,5,1}, {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0} },
+// R4: JUMP — octave yelps: MED slides up and down the octave, reaches the high Bb
+{ {24,24,36,24,27,27,39,31,24,36,24,29,34,46,36,24}, {3,13,1,1,3,13,1,1,3,5,1,1,15,1,5,3}, {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0} },
+// R5: RAVE — unchanged: pumping 16ths, accent on every 8th, octave hits, all active
+{ {24,36,24,27,36,24,34,36,24,36,27,36,29,36,34,39}, {3,1,3,1,3,1,3,1,3,1,3,1,3,1,3,3}, {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0} },
+// R6: POLY — 3-against-4: a 3-step cell (accent/octave/slide) x4 then a 4-step tail - phases against the kick
+{ {24,36,31,24,36,31,24,36,31,24,36,34,31,27,29,24}, {3,1,5,3,1,5,3,1,5,3,1,5,3,1,5,1}, {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0} },
+// R7: DARK — low phrygian (Db/Ab): an octave down, LNG/MED slides, space, one ghost every 2nd bar
+{ {12,12,13,12,12,24,12,15,13,12,12,20,19,12,13,12}, {3,0,21,1,0,3,1,5,1,0,65,15,1,0,7,1}, {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0} },
 };
 
 uint8_t curPreset = 0;
@@ -934,7 +1221,19 @@ Sequencer seq = {
 // PATCH SAVE / LOAD  (EEPROM emulated in RP2040 flash)
 // =====================================================================
 #define NUM_SLOTS   4
-#define EEPROM_SIZE 1064  // was 1024 — bumped again to reserve 40 fresh bytes at
+#define EEPROM_SIZE 4096  // 3840 -> 4096: + LIVE session block at 3784 (whole session restored at power-on).
+                          // 2752 -> 3840: + 1028-byte DRIFT REC full-detail block at 2752 (Ch2AutoHiSave).
+                          //   Max for the RP2040 EEPROM emulation is 4096 (one flash sector).
+                          // 2688 -> 2752: + 64-byte SESSION block at 2688 (drum + KEYS settings
+                          //   remembered across power cycles — see SESSION below).
+                          // 2112 -> 2688: + 4 x 140-byte KEYS slot blocks at 2112 (Keys.ino).
+                          // 1064 -> 2112: room for FILTER_ADDR's move (it
+                          // collided with BM_CUSTOM_ADDR) and the 4-bar DRIFT
+                          // REC blocks (CH2AUTOX). Still inside the one 4KB
+                          // flash sector the RP2040 EEPROM emulation reserves,
+                          // and EEPROM.begin() keeps every existing byte where
+                          // it was, so nothing saved before moves.
+                          // History: was 1024 — bumped again to reserve 40 fresh bytes at
                           // the tail (addresses 1024-1063) for the CUSTOM drum
                           // pattern's own persisted slot. See BM_CUSTOM_ADDR in
                           // BeatMachine2.ino — placed right at the old 1024
@@ -1038,6 +1337,17 @@ static_assert(CH2X_ADDR + sizeof(Ch2SettingsX) <= 512, "Ch2SettingsX overruns EE
 bool     slotHasData[4]  = {false,false,false,false};
 int8_t   lastLoadedSlot  = -1;   // -1 = none loaded this session
 volatile bool saveCommit = false;
+volatile uint32_t gSaveReqMs = 0;   // millis() of the last save request — SAVE WHILE PLAYING waits for quiet
+// DEFERRED FLASH COMMIT. EEPROM.put() only writes the RAM copy, and every
+// load path (loadPatch / loadCh2Patch / bmLoadPatch / chain) reads that same
+// RAM copy via EEPROM.get() — so a save is usable the instant it's made. The
+// flash write itself (EEPROM.commit(), which freezes BOTH cores for tens of
+// ms and drops out GP15) is held back by loop1() until every transport has
+// been stopped for COMMIT_IDLE_MS. Power off while playing = saves made since
+// the last stop are lost; the slot dots show those pending slots in orange.
+#define COMMIT_IDLE_MS 600
+volatile uint8_t gSlotPendingMask = 0;   // bit s = slot s saved to RAM, not yet in flash
+volatile bool    gCommitDone      = false;  // core1 -> redraw slot dots after a commit
 uint8_t  saveSlotPending = 255;
 uint32_t saveSlotDownMs  = 0;
 #define  SAVE_HOLD_MS 1000
@@ -1085,7 +1395,12 @@ uint16_t ch2EucCustom[8]       = {0};      // RAM mirror of Ch2EucSlots.steps[]
 // saved acidLevel of 255 now means +1.5x boost rather than "normal". Old
 // saves would load as a blaring acid channel; a new magic byte makes them
 // fail validation and fall back to the (now symmetric) defaults instead.
-#define MIX_VALID  0xC8
+//
+// Bumped 0xC8 -> 0xC9: acid unity moved BACK to the top of travel (255),
+// attenuate-only — see MIX_UNITY_ACID. 0xC8 saves are CONVERTED on load
+// (not discarded) so your acid level sounds the same after the update.
+#define MIX_VALID     0xC9
+#define MIX_VALID_C8  0xC8
 #define MIX_ADDR   900
 struct MixSettings {
   uint8_t valid;
@@ -1095,19 +1410,44 @@ struct MixSettings {
 };
 #define MIX_SETTINGS_SIZE ((int)sizeof(MixSettings))
 static_assert(MIX_ADDR + sizeof(MixSettings) <= EEPROM_SIZE, "MixSettings overruns EEPROM");
+static_assert(MIX_ADDR + sizeof(MixSettings) <= 1024, "MixSettings overlaps BM_CUSTOM_ADDR (1024)");
+// Acid patches + accent + legacy ch2 block end EXACTLY at 256, where the drum
+// slots start (BM_EEPROM_BASE) — zero headroom. Growing Patch breaks this.
+static_assert(CH2_ADDR + CH2_SETTINGS_SIZE <= 256, "Acid patch/accent/ch2 region overruns the drum slots at 256");
 
 // FILTER SETTINGS — the runtime filter params tuned via SETTINGS mode (hold
 // pads 1+2+3). Lands in the fresh reserved bytes past MIX_ADDR. Magic byte so
 // an un-initialised EEPROM (or an older build) falls back to the SEED defaults.
 #define FILTER_VALID 0xF3
-#define FILTER_ADDR  1024
+// MOVED 1024 -> 1064. 1024 is also BM_CUSTOM_ADDR (BeatMachine2.ino): the
+// two structs overlapped, so saving SETTINGS wiped the drum CUSTOM pattern
+// and saving CUSTOM wiped these filter values (each failed the other's
+// magic byte and fell back to defaults). Filter settings were the one to
+// move: three tuning values, re-set once from SETTINGS mode.
+#define FILTER_ADDR  1064
 struct FilterSettings {
   uint8_t valid;
   int16_t envCut;    // gEnvCutNorm  (0-255)
   int16_t decayDiv;  // gEnvDecayDiv (2-20)
   int16_t cutMax;    // gHpCutMax  (110-190; was slopeB pre-0xF3)
+  uint8_t envMode;   // ACID_ENV_CLEAN_TAG = CLEAN, anything else (incl. old saves) = CLASSIC
+  uint8_t synthSwing;// 0xD0 | 0..2 (anything else, incl. old saves = OFF)
+  uint8_t modeBits;  // 0xE0 | drive(b0) | sweepOff(b1) | accentLvl(b2-3); else defaults
 };
 static_assert(FILTER_ADDR + sizeof(FilterSettings) <= EEPROM_SIZE, "FilterSettings overruns EEPROM");
+static_assert(FILTER_ADDR + sizeof(FilterSettings) <= 1088, "FilterSettings overlaps the DRIFT REC blocks (CH2AUTOX_BASE)");
+static_assert(FILTER_ADDR >= 1024 + 40, "FilterSettings overlaps BM_CUSTOM_ADDR's reserved 40 bytes");
+
+// DRIFT REC, 4-bar extension. Ch2SettingsX keeps its 16-step autoVal (bar 1)
+// so old saves and old firmware still read sensibly; this block carries the
+// full recording + its length. Index 0 = the always-on blob (CH2X_ADDR),
+// 1-4 = numbered slots. Written/read alongside its Ch2SettingsX every time.
+#define CH2AUTOX_VALID  0xA4
+#define CH2AUTOX_BASE   1088
+// (struct Ch2AutoX and CH2_AUTO_LEN live near the top of the file — see there)
+#define CH2AUTOX_ADDR(i) (CH2AUTOX_BASE + (i) * (int)sizeof(Ch2AutoX))
+static_assert(CH2AUTOX_BASE >= FILTER_ADDR + (int)sizeof(FilterSettings), "CH2AUTOX overlaps FilterSettings");
+static_assert(CH2AUTOX_ADDR(5) <= EEPROM_SIZE, "CH2AUTOX blocks overrun EEPROM");
 
 // =====================================================================
 // UI / MENU
@@ -1118,7 +1458,7 @@ enum FuncSel {
 };
 
 const char* SNAMES[] = {
-  "SAW+LPF","SQUARE+LPF","SINE+LPF","NOISE+LPF",
+  "SAW+LPF","SQUARE+LPF","SUPERSAW+LPF","NOISE+LPF",
   "SAW+COMB","SQUARE+COMB","SINE+COMB","NOISE+COMB",
   "PULSE LFO","MULTI SQUARE","WAVESHAPE"
 };
@@ -1132,38 +1472,60 @@ const char* FXNAMES[] = {
 
 const char* NNAMES[]    = {"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
 const char* SCNAMES[]   = {"CHROMATIC","MAJOR","MINOR","PENTATONIC","BLUES"};
-const char* FUNCNAMES[] = {"KEY","RIFF","SOUND","WALK","FX","TEMPO","PLEN","PAT>"};
+const char* FUNCNAMES[] = {"MODE","RIFF","SOUND","WALK","FX","TEMPO","PLEN","PAT>"};
 
 // =====================================================================
 // KEY WALK
 // =====================================================================
-// kwMode: 0=off
-//   1=4TH     root(2 bars) -> +4th(2 bars) -> repeat
-//   2=OCTWAVE call & response: root(2 bars) -> +12 accented(2 bars) -> root glided(2 bars) -> repeat
-//   3=5TH     root(2 bars) -> +5th(2 bars) -> repeat
-//   4=BOUNCE  root(2 bars) -> +2nd(2 bars) -> repeat
-//   5=MIN3RD  root(2 bars) -> +b3(2 bars) -> repeat
-//   6=VAMP3   root(2 bars) -> +5th(2 bars) -> +4th(2 bars) -> repeat (6-bar cycle)
-//   7=RND1    random musical destination each 2 bars
+// v2. Every mode is locked to the PATTERN START and counted in bars of 16
+// steps: the walk arms on the next pattern start after you select it (or
+// after PLAY), and changes only ever happen at a pattern start — never in
+// the middle of the riff (v1 counted 32 steps from the moment you picked
+// it, so changes landed wherever that happened to be). The walk's pitch
+// offset lives in kwOffset, NOT seq.trans, so saving mid-walk can't bake a
+// transposed key into the pattern.
+// kwMode: 0=OFF
+//   1=BNCE  home 2 bars -> +2 2 bars
+//   2=PROG  minor i -> VI -> VII -> i, 2 bars each (0, -4, -2, 0)
+//   3=TURN  3 bars home, bar 4 up a 4th (turnaround)
+//   4=LIFT  3 bars home, bar 4 up an octave with accents, slides back down
+//   5=ROTA  3 bars home, bar 4 plays the riff starting 4 steps later
+//   6=MUTA  notes nudge a scale step (or an octave) each pass for 3 bars,
+//           bar 4 plays the original — non-destructive, nothing stored
+//   7=RND   every other 2 bars: random +4th / -5th / -2 / +m3, then home
+// Saved patches from v1 (no 0x80 marker on kwMode) map: 4TH->TURN,
+// OCTWAVE->LIFT, 5TH/MIN3RD/VAMP3->PROG, BOUNCE->BNCE, RND->RND.
 uint8_t  kwMode      = 0;
-uint8_t  kwStepCount = 0;
-uint8_t  kwEventCount= 0;
-int8_t   kwRoot      = 0;
-int8_t   kwOctTrans  = 0;   // OCTWAVE: current trans offset (0 or +12)
 bool     kwForceAccent = false;  // OCTWAVE: force accent on the octave-hit step
-bool     kwForceGlide  = false;  // OCTWAVE: force glide on the return-to-root step
+bool     kwForceGlide  = false;  // LIFT: slide back down into bar 1
+int8_t   kwOffset    = 0;      // semitones the walk adds to acid (and DRIFT's tonic)
+uint16_t kwClock     = 0;      // steps since bar 0 (counted only once armed)
+bool     kwArmed     = false;  // waiting for the next pattern start to begin bar 0
+uint16_t kwLastBar   = 0xFFFF;
+uint8_t  kwRot       = 0;      // ROTA: play-index rotation this bar
+bool     kwMutLive   = false;  // MUTA: mutations audible this bar
+int8_t   kwMut[16]   = {0};    // MUTA: per-step offset, ±1..2 scale degrees, or 12 = octave up
+int8_t   kwRndDest   = 0;      // RND: destination for the current away-phase
+uint8_t  gStepNote   = 0;      // note the current step actually played (retrig/stutter reuse it)
+static inline int acidTrans() { return (int)seq.trans + (int)kwOffset; }
+void kwResync() {
+  kwArmed = false; kwClock = 0; kwLastBar = 0xFFFF;
+  kwOffset = 0; kwRot = 0; kwMutLive = false; kwRndDest = 0;
+  for (uint8_t i = 0; i < 16; i++) kwMut[i] = 0;
+  kwForceAccent = false; kwForceGlide = false;
+}
 
 const char* KWNAMES[] = {
-  "OFF","4TH","OCTWAVE","5TH",
-  "BOUNCE","MIN3RD","VAMP3","RANDOM"
+  "OFF","BOUNCE","PROG","TURN",
+  "LIFT","ROTATE","MUTATE","RANDOM"
 };
 
 // Value strip tile labels (max 5 chars)
-const char* VSTRIP_KEY[8] = {"C","D","Eb","F","G","Ab","Bb","B"};
-const char* VSTRIP_PAT[8] = {"DFLT","SQNCE","FUNK","MINI","JUMP","RAVE","SYNC","DARK"};
+const char* VSTRIP_KEY[8] = {"C","D","Eb","F","G","Ab","Bb","B"};   // (KEY page retired; kept for reference)
+const char* VSTRIP_PAT[8] = {"ROLL","TALK","FUNK","MINI","JUMP","RAVE","POLY","DARK"};
 const char* VSTRIP_OCT[8] = {"CHROM","MAJ","MIN","PENT","BLUES","OCT0","OCT1","OCT2"};
-const char* VSTRIP_SND[8] = {"SAW","SQR","SINE","PWM","CSAW","CSQR","CSIN","SUBSQ"};
-const char* VSTRIP_WLK[8] = {"OFF","4TH","OCTWV","5TH","BNCE","MIN3","VAMP3","RND"};
+const char* VSTRIP_SND[8] = {"SAW","SQR","SSAW","PWM","CSAW","CSQR","CSIN","SUBSQ"};
+const char* VSTRIP_WLK[8] = {"OFF","BNCE","PROG","TURN","LIFT","ROTA","MUTA","RND"};
 const char* VSTRIP_FX[8]  = {"NONE","OCT+","RTRG","STUT","MSTP","mSTP","D7ST","DMST"};
 const char* VSTRIP_PLN[8] = {"1","2","3","4","6","8","12","16"};
 const char* VSTRIP_PMD[8] = {"FWD","CW","ALT","REV","SKIP2","SKIP3","PING","RND"};
@@ -1279,19 +1641,35 @@ struct UI {
 UI ui = {0,true,true,false,false,false,false,false,false,0,0,
          false,0,false,false,false,0,0,false};
 
+// Preset tables (and pre-v6 saves) mark a glide on the step being glided
+// INTO. The slide engine uses 303 semantics — the flag sits on the step
+// that slides OUT — because that's the only way to know, at the moment a
+// note starts, whether to hold its gate (the next step can be random in
+// PAT> RND mode, so "look ahead" isn't possible). Shift each flag back one
+// step inside the pattern length so every slide lands where it always did.
+void presetSlidesToSlideOut(const uint8_t* slideIn, uint8_t len) {
+  if (len == 0 || len > NUM_STEPS) len = NUM_STEPS;
+  for (uint8_t i = 0; i < len; i++) {
+    if (slideIn[i]) seq.steps[(i == 0) ? (len - 1) : (i - 1)].glide = true;
+  }
+}
+
 void loadPreset(uint8_t idx) {
   if (idx >= NUM_PRESETS) return;
   curPreset = idx;
-  const PresetPattern& p = PRESETS[idx];
+  const RiffPattern& p = PRESETS[idx];
   seq.key = 0;  // presets stored in key=C; reset key so rootNote == origNote
   for (uint8_t i = 0; i < NUM_STEPS; i++) {
-    seq.steps[i].note   = p.note[i];
-    seq.rootNote[i]     = p.note[i];   // permanent C-relative store
-    seq.origNote[i]     = p.note[i];   // working copy (same as root since key=C)
-    seq.steps[i].active = p.flags[i] & 1;
-    seq.steps[i].accent = (p.flags[i] >> 1) & 1;
-    seq.steps[i].glide  = p.glide[i];
-    seq.steps[i].effect = p.effect[i];
+    const uint8_t f = p.flags[i];
+    seq.steps[i].note     = p.note[i];
+    seq.rootNote[i]       = p.note[i];   // permanent C-relative store
+    seq.origNote[i]       = p.note[i];   // working copy (same as root since key=C)
+    seq.steps[i].active   = f & 1;
+    seq.steps[i].accent   = (f >> 1) & 1;
+    seq.steps[i].glide    = (f >> 2) & 1;  // already slide-OUT — no conversion
+    seq.steps[i].slideLen = (f >> 3) & 3;
+    seq.steps[i].cond   = (f >> 5) & 3;
+    seq.steps[i].effect   = p.effect[i];
   }
   seq.len = 16;
   ui.dirty=true; ui.fullDirty=true; ui.cellsDirty=true; ui.cellIdx=0; ui.infoDirty=true;
@@ -1309,9 +1687,12 @@ void loadWalk(uint8_t idx) {
     seq.origNote[i]     = p.note[i];
     seq.steps[i].active = p.flags[i] & 1;
     seq.steps[i].accent = (p.flags[i] >> 1) & 1;
-    seq.steps[i].glide  = p.glide[i];
+    seq.steps[i].glide  = false;
+    seq.steps[i].slideLen = 0;
+    seq.steps[i].cond   = 0;
     seq.steps[i].effect = p.effect[i];
   }
+  presetSlidesToSlideOut(p.glide, WALK_LENS[idx]);
   seq.len = WALK_LENS[idx];
   if (seq.cur >= seq.len) seq.cur = 0;
   seq.tempo    = WALK_TEMPOS[idx];
@@ -1319,9 +1700,7 @@ void loadWalk(uint8_t idx) {
   seq.sound    = WALK_SOUNDS[idx];
   noInterrupts();
   gSound     = seq.sound;
-  filtA = filtB = 0; filtA2 = filtB2 = 0; HA1 = HB1 = HA2 = HB2 = 0;
-  gEnvCutoff = 0;
-  gEnvRes    = 0;
+  gAcidFiltReset = true;   // filter memory cleared at the next note start (no mid-note click)
   interrupts();
   ui.dirty=true; ui.fullDirty=true; ui.cellsDirty=true; ui.cellIdx=0; ui.infoDirty=true; ui.valDirty=true; ui.barDirty=true;
 }
@@ -1338,6 +1717,11 @@ bool     pState[16]={false}, pLast[16]={false}, pLong[16]={false};
 uint32_t pDeb[16]={0}, pDown[16]={0};
 uint8_t  pCycle[16]={0};
 bool     pNoteEdit[16]={false};
+uint8_t  pStepEdit[16]={0};      // 1 = hold+RES slide edit engaged, 2 = hold+DCY bar-condition edit
+bool     pHoldArmed[16]={false}; // held past LG with no edit: release toggles accent
+int16_t  pResSnap[16], pDcySnap[16];  // RES/DCY (live) at the moment the pad went down
+bool     gStepHoldLock = false;  // a step is being held: acid pots edit the step, not the voice
+#define  STEP_EDIT_DELTA 48      // pot travel (of 1023) that engages a hold+RES/DCY edit
 uint8_t  pLastPotStep[16]={255};
 bool     pChord[16]={false};
 
@@ -1509,10 +1893,13 @@ void fireLayerChord() {
       ch2SynthMode = true;
       ch2EditMode  = true;
     } else {
-      // DRIFT -> ACID: persist DRIFT, drop back to the acid voice/screen.
+      // DRIFT -> KEYS: persist DRIFT, hand the surface to the KEYS screen
+      // (Keys.ino). KEYS -> ACID is handled inside kyUpdateControl().
       if (ch2EditMode) saveCh2Settings();
       ch2SynthMode = false;
       ch2EditMode  = false;
+      kyEnter();     // takes the pads/pots/screen; pushes its own redraw (4)
+      return;
     }
     ui.dirty=true; ui.fullDirty=true; ui.barDirty=true; ui.infoDirty=true;
   } else {
@@ -1572,7 +1959,7 @@ uint8_t  ch2Amount       = 128;   // 0-255, generic live "character" knob via DC
 #define  CH2_NUM_SOUNDS 16
 const char* CH2_SND_NAMES[CH2_NUM_SOUNDS] = {
   "SUBSIN", "DTSQR", "FMBEL", "RINGM", "CLICK", "FOLDR", "PWM", "UNISN",
-  "SAW", "SUBDIV", "NOIZ", "VOWEL", "ARPG", "GONG", "CRUSH", "GATE"
+  "SAW", "SUBDIV", "PLUK", "VOWEL", "ARPG", "GONG", "CRUSH", "GATE"
 };
 // CH2_SND_NAMES index reference:
 //   0 SUBSIN — sub sine; ch2Amount blends in an octave-up sine (0 = pure
@@ -1593,9 +1980,9 @@ const char* CH2_SND_NAMES[CH2_NUM_SOUNDS] = {
 //   9 SUBDIV — TRUE sub-octave square (divide-by-2 flip-flop) as the
 //              FOUNDATION; ch2Amount stacks the root square on top
 //              (octaver pedal), 0 = pure sub — never a bare sine
-//  10 NOIZ   — xorshift32 noise through a one-pole colour filter;
-//              ch2Amount opens it dark->bright and the note's own pitch
-//              adds to the cutoff, so it plays from the keyboard
+//  10 PLUK   — Karplus-Strong plucked string (replaced NOIZ): tuned
+//              delay-line physical model, natural string decay; ch2Amount
+//              (TONE) = pluck brightness, soft thumb -> hard pick
 //  11 VOWEL  — fixed-ratio formant stack (root + 2 partials), ch2Amount
 //              crossfades "ah"-ish -> "ee"-ish ratios
 //  12 ARPG   — internal chiptune arpeggio (root/+7st/+12st cycling on its
@@ -1633,51 +2020,21 @@ const char* CH2_AMT_LABELS[CH2_NUM_SOUNDS] = {
   "SHMR","DTUN","IDX","MIX","CLK","FOLD","DUTY","DTUN",
   "WDTH","ROOT","TONE","VOWL","SPD","METL","LOFI","CHOP"
 };
-// PITCH modes. Replaces the old F+8/F-8/F+5/F+3/ARP+/AR+-/WALK set —
-// those were either one idea with four fixed knob settings (the F+N
-// harmony family) or under-built (ARP+/AR+- had no way to change their
-// shape, WALK's random walk never resolved anywhere). FOLW (slot 4) is
-// untouched — it's the one mode that was already working well, and its
-// slot index has to stay put since ch2PitchMode is a plain 0-7 index
-// saved straight to EEPROM (c.pitchMode): reordering it would silently
-// reinterpret existing saved patches.
-//
-// OFF/INV/RNDH (slots 0-2): OFF sits with the FOLLOW group in the label
-// list, but isn't a follow variant — it's a static "don't follow ch1"
-// mode. INV/RNDH share FOLW's "mirror what ch1 actually sounded"
-// mechanism, see the follow branch in triggerCh2Pulse.
-//   OFF  = follow disabled — plays ch1's own per-step note directly
-//          (scaleNote(seq.cur)), no mirroring/inversion/interval logic
-//          on top. Different from FOLW: FOLW tracks the last note ch1
-//          actually SOUNDED and holds through ch1's silent steps; OFF
-//          reads the CURRENT step's assigned note every time, moving
-//          with the pattern regardless of whether ch1 fires on that step.
-//   INV  = follow, pitch-inverted around a pivot that ROTATES between
-//          root/3rd/5th each trigger (a fixed pivot made INV a pure
-//          function of ch1 — repeat ch1's phrase, get an identical
-//          mirror every time; rotating the pivot gives INV its own
-//          motion even against a static ch1 line)
-//   RNDH = follow + a randomly chosen consonant interval per trigger
-//          (3rd/5th/6th/octave), instead of one fixed interval forever
-//
-// CHRD/PDL/ECH1/WALK (slots 3, 5, 6, 7) are key-relative — independent
-// of ch1, generate their own motion, and work identically whether or not
-// ch1/acid is even running (unlike the FOLLOW family above, which has
-// nothing to mirror when ch1 is stopped):
-//   CHRD = chord-tone arp cycle (R-3-5-7-9, scale-quality aware)
-//   PDL  = pedal-point drone cycle (root-root-5th-octave), not a strict
-//          2-note alternation — mostly root, with periodic lift so it
-//          doesn't just ping-pong between the same two notes forever
-//   ECH1 = fixed "echo" cycle — each chord tone immediately followed by
-//          an octave-down repeat of itself (root, root-8ve, 3rd,
-//          3rd-8ve, 5th, 5th-8ve), a call-and-answer delay feel from a
-//          deterministic shape rather than any runtime note history.
-//          Earlier versions followed ch1's or ch2's own trigger history
-//          instead — sounded fine while acid was running, but had
-//          nothing to echo (and read as silent, or identical to OFF)
-//          the moment acid was stopped.
-//   WALK = drunk scale-degree walk with gravity back toward the root
-const char* CH2_VS_PITCH[8] = {"OFF","INV","RNDH","CHRD","FOLW","PDL","ECH1","WALK"};
+// PITCH MODES v2. Built around FOLW — it works because it is tied to the
+// notes acid actually plays — so six of the eight are FOLW plus one musical
+// transformation. All are diatonic via the scale inference (ch2EffScale).
+//   0 OCTF  FOLW, every other hit an octave up (acid-house octave bounce)
+//   1 CNTR  contrary motion: acid steps up N scale degrees, DRIFT steps down N
+//   2 HARM  FOLW a diatonic 3rd above (twin lead); a 6th above on alternate bars
+//   3 FARP  arpeggio of the triad built on ACID'S CURRENT NOTE (R-3-5-8)
+//   4 FOLW  plain follow (unchanged; must stay slot 4 — saved by index)
+//   5 PDL   pedal-point drone on the tonic (root-root-5th-octave), low register
+//   6 CANN  canon: plays what acid played two steps ago (an 8th behind)
+//   7 TRNG  Turing-style locked random melody in the riff's scale — repeats
+//           so it becomes a hook; re-tap the tile for a new one (seed saved)
+// Old saves: modes 4 (FOLW) and 5 (PDL) mean the same; the rest now load as
+// the new mode in that slot.
+const char* CH2_VS_PITCH[8] = {"OCTF","CNTR","HARM","FARP","FOLW","PDL","CANN","TRNG"};
 // KBRD key labels — chord-tone intervals, see ch2KbIntervalSemis(). Kept
 // as its own table (rather than reusing CH2_VS_PITCH) since KBRD has no
 // FOLW/CHRD/PDL/WALK slots — it's 8 playable/recordable intervals.
@@ -1688,7 +2045,17 @@ const char* CH2_VS_DCY[8]   = {"25","60","120","250","400","700","1.2S","2S"};
 // Precomputed — the old code ran expf() on every trigger for no reason.
 const uint16_t CH2_ENVM[8]  = {64440,65077,65306,65426,65467,65497,65513,65522};
 uint8_t ch2FuncSel   = 255;  // 255 = none; 0-7 = CH2FUNCNAMES index
-uint8_t ch2PitchMode = 0;    // 0-7, see CH2_VS_PITCH
+uint8_t ch2PitchMode = 4;    // 0-7, see CH2_VS_PITCH — default FOLW
+// CNTR: previous acid note + previous DRIFT note (-1 = start of a cycle,
+// reset at the top of every pattern loop so the counter-line repeats).
+int16_t ch2CntrSrc = -1, ch2CntrOut = -1;
+// TRNG: 16 scale-degree offsets, generated from a 5-bit seed that is saved
+// in the spare top bits of the pitchMode byte (no save-format change).
+int8_t  ch2TrngDeg[16];
+uint8_t ch2TrngSeed  = 0;
+bool    ch2TrngReady = false;
+// Free-running DRIFT step counter — HARM switches 3rd/6th every 16 steps.
+uint16_t ch2BarSteps = 0;
 uint8_t ch2DecaySel  = 4;    // default 400ms — matches the old fixed feel
 uint8_t ch2ArpPos    = 0;    // CHRD/PDL cycle position, advances per trigger
 // Base phase the arp cycle restarts from at the top of each pattern cycle.
@@ -1811,168 +2178,185 @@ bool     ch2GestArmed    = false;// this hold already fired its one-shot action
 // resync or accidentally leave stale. That simplicity is deliberate: v1
 // shipped two real bugs from having too much state to keep synchronized.
 uint8_t ch2EvolSel = 0;    // 0 = OFF, 1-7 = mode preset, see CH2_VS_EVOL
-const char* CH2_VS_EVOL[8] = {"OFF","OCTL","ADD1","DEEP","STUT","HVY","WILD","MAX"};
-
-// What an excursion actually DOES. Two independent dimensions, either or
-// both active per mode:
-//  - Octave overlay (ch2EvoOctOffset, semitones) — added to every pitch
-//    path in triggerCh2Pulse, same guard ch2XposeSemis uses (skipped for a
-//    live NOTE-key press — you pressed that note, EVOLVE doesn't get to
-//    override your hands).
-//  - Extra step (ch2EvoExtraStep/ch2EvoExtraNote) — one specific step,
-//    chosen fresh each excursion, force-triggers for the excursion's
-//    duration with a chosen note, whether or not that step was originally
-//    on. STUT reuses the exact same mechanism but always targets the step
-//    immediately after an already-active one, so it reads as a ratchet
-//    rather than a fill appearing from nowhere.
-#define CH2_EVO_KIND_OCT_ALT   1   // octave shift, alternates/varies each excursion
-#define CH2_EVO_KIND_ADD_STEP  2   // one extra step appears, reverts after
-#define CH2_EVO_KIND_OCT_DEEP  3   // octave shift, always DOWN, amount varies
-#define CH2_EVO_KIND_STUTTER   4   // duplicate an active step onto the next one
-#define CH2_EVO_KIND_ADD_OCT   5   // extra step AND octave shift together (HVY/MAX)
-#define CH2_EVO_KIND_RANDOM    6   // WILD — fresh random pick each excursion among
-                                    // oct-up / oct-down / extra-step
+// EVOLVE v3. Same ROOT/EXCURSION cadence and same live-overlay principle as
+// v2 (ch2Steps / ch2StepNote are never written — an excursion only changes
+// what gets READ while it runs, so reverting can't desync). What changed is
+// what an excursion DOES: v2 shifted octaves or added one random step, which
+// changes register, not phrasing. v3's variations change rhythm, melody
+// contour or timbre for one bar of a 4-bar phrase, then come back:
+//   ANSW  the line moves up 2 (then 4, alternating) SCALE DEGREES — a
+//         call-and-response sequence, always in key
+//   ROTA  the rhythm shifts 2 (then 1) steps later, same notes
+//   DROP  half the hits drop out (off-16ths, or off-8ths if there are none)
+//   FILL  the last 4 steps fill in with a scale run up into the downbeat
+//   THRW  dub throw: the bar's last hit goes into a high-feedback echo that
+//         rings over the downbeat, then drains away
+//   SWEL  the per-engine AMT (detune on DTSQR/UNISN) ramps up across the bar
+//         and snaps back on the downbeat
+//   WILD  a different one of the above each time
+// Cadence is 3 bars as recorded + 1 bar varied for every mode — dance music
+// is phrased in 4s, so the change lands where the ear expects one.
+const char* CH2_VS_EVOL[8] = {"OFF","ANSW","ROTA","DROP","FILL","THRW","SWEL","WILD"};
+#define CH2_EVO_ANSW 1
+#define CH2_EVO_ROTA 2
+#define CH2_EVO_DROP 3
+#define CH2_EVO_FILL 4
+#define CH2_EVO_THRW 5
+#define CH2_EVO_SWEL 6
+#define CH2_EVO_WILD 7
 struct Ch2EvoPreset { uint8_t rootBars; uint8_t excBars; uint8_t kind; };
 const Ch2EvoPreset CH2_EVO_PRESET[8] = {
-  {1, 1, 0},                              // 0 OFF — unused, guarded out before lookup
-  {3, 1, CH2_EVO_KIND_OCT_ALT},            // 1 OCTL — 3 bars root, 1 bar octave lift, repeat
-  {3, 1, CH2_EVO_KIND_ADD_STEP},           // 2 ADD1 — one extra step, mostly root
-  {3, 1, CH2_EVO_KIND_OCT_DEEP},           // 3 DEEP — occasional low octave dip
-  {2, 1, CH2_EVO_KIND_STUTTER},            // 4 STUT — a ratchet every 3rd bar
-  {2, 1, CH2_EVO_KIND_ADD_OCT},            // 5 HVY  — extra step + octave, every 3rd bar
-  {1, 1, CH2_EVO_KIND_RANDOM},             // 6 WILD — random pick, every other bar
-  {1, 1, CH2_EVO_KIND_ADD_OCT},            // 7 MAX  — extra step + octave, every other bar
+  {3, 1, 0},             // 0 OFF — unused, guarded out before lookup
+  {3, 1, CH2_EVO_ANSW},
+  {3, 1, CH2_EVO_ROTA},
+  {3, 1, CH2_EVO_DROP},
+  {3, 1, CH2_EVO_FILL},
+  {3, 1, CH2_EVO_THRW},
+  {3, 1, CH2_EVO_SWEL},
+  {3, 1, CH2_EVO_WILD},
 };
 
 bool     ch2EvoInExcursion = false;   // which segment of the cadence we're in
-uint16_t ch2EvoStepsInSeg  = 0;       // steps elapsed in the current segment,
-                                       // vs (rootBars or excBars)*16 — same
-                                       // unconditional-count-then-act-at-lap-
-                                       // end shape HARM's auto-walk used.
-int8_t   ch2EvoOctOffset   = 0;       // live semitone offset, 0 = root/no effect
-int8_t   ch2EvoExtraStep   = -1;      // step index force-triggered this excursion, -1 = none
-int8_t   ch2EvoExtraNote   = CH2_STEP_NONE;  // the note that forced step plays
-int8_t   ch2EvoLastOctDir  = 0;       // previous excursion's octave choice, so
-                                       // "a slightly different note next time"
-                                       // doesn't just repeat the same one twice
-int8_t   ch2EvoLastExtraStep = -1;    // previous excursion's extra-step choice,
-                                       // same reasoning — vary it, don't repeat
+uint16_t ch2EvoStepsInSeg  = 0;       // steps elapsed in the current segment
+uint8_t  ch2EvoKind        = 0;       // kind running THIS excursion (WILD resolves here), 0 = none
+int8_t   ch2EvoDegShift    = 4;       // ANSW: degrees this excursion (alternates 2/4; starts so 1st = 2)
+int8_t   ch2EvoRot         = 1;       // ROTA: steps this excursion (alternates 2/1; 1st = 2)
+bool     ch2EvoDropOdd     = true;    // DROP: drop off-16ths (true) or off-8ths (false)
+uint8_t  ch2EvoLastWild    = 0;       // WILD: last pick, so it never repeats twice running
+int16_t  ch2EvoFillBase    = -1;      // FILL: note the run climbs from
+int16_t  ch2LastOutIdx     = -1;      // last note index DRIFT played (FILL's starting point)
+// THRW: phase 1 = throwing (high feedback), 2 = draining (feedback 0 so the
+// line empties without a hard cut), 0 = normal echo. ch2ApplyEcho() leaves
+// the echo alone while a throw owns it.
+uint8_t  ch2ThrowPhase     = 0;
+uint8_t  ch2ThrowSteps     = 0;
+// SWEL overlay on ch2Amount / ch2DetuneCents. The *Last values detect a pot
+// (or REC automation) moving the parameter mid-swell: if it changed, that
+// becomes the new base instead of being overwritten on restore.
+bool     ch2SwelOn = false;
+uint8_t  ch2SwelBase = 0, ch2SwelLast = 0;
+int16_t  ch2SwelBaseDet = 0, ch2SwelLastDet = 0;
 
-// Which source triggerCh2Pulse/the trigger gate should read. No shadow copy
-// in v2 — ch2Steps/ch2StepNote are read directly; the only overlay is one
-// possible FORCED extra step during an excursion, computed fresh each time
-// (see ch2EvoStartExcursion below), never stored.
+void ch2ApplyEcho();   // defined further down; THRW hands the echo back to it
+inline bool ch2EvoIs(uint8_t k) { return ch2EvolSel && ch2EvoInExcursion && ch2EvoKind == k; }
+
+// ROTA: which REAL step's content plays at position i.
+inline uint8_t ch2EvoSrcStep(uint8_t i) {
+  if (ch2EvoIs(CH2_EVO_ROTA) && seq.len)
+    return (uint8_t)((i + seq.len - (uint8_t)(ch2EvoRot % seq.len)) % seq.len);
+  return i;
+}
+// True during the LAST lap of the excursion (so FILL/THRW act at the end of
+// the bar even when seq.len < 16 makes the excursion several laps long).
+// ch2EvoStepsInSeg = steps already elapsed in this segment, at trigger time.
+inline bool ch2EvoFinalLap(uint8_t i) {
+  uint16_t needed = (uint16_t)CH2_EVO_PRESET[ch2EvolSel].excBars * 16;
+  uint16_t endCount = ch2EvoStepsInSeg + (uint16_t)(seq.len - 1 - i) + 1;
+  return endCount >= needed;
+}
+inline bool ch2EvoIsFillStep(uint8_t i) {
+  return ch2EvoIs(CH2_EVO_FILL) && seq.len >= 4 && i >= seq.len - 4 && i < seq.len && ch2EvoFinalLap(i);
+}
 inline bool ch2EvoStepOn(uint8_t i) {
-  if (ch2Steps[i]) return true;
-  return ch2EvolSel && ch2EvoInExcursion && ch2EvoExtraStep == (int8_t)i;
+  if (ch2EvoIsFillStep(i)) return true;
+  bool on = ch2Steps[ch2EvoSrcStep(i)];
+  if (on && ch2EvoIs(CH2_EVO_DROP))
+    if (ch2EvoDropOdd ? (i & 1) : ((i & 3) == 2)) on = false;
+  return on;
 }
 inline int8_t ch2EvoNoteAt(uint8_t i) {
-  if (ch2Steps[i]) return ch2StepNote[i];   // recorded note always wins
-  if (ch2EvolSel && ch2EvoInExcursion && ch2EvoExtraStep == (int8_t)i) return ch2EvoExtraNote;
-  return CH2_STEP_NONE;
+  if (ch2EvoIsFillStep(i)) return CH2_STEP_NONE;   // FILL supplies its own pitch
+  uint8_t sIdx = ch2EvoSrcStep(i);
+  return ch2Steps[sIdx] ? ch2StepNote[sIdx] : CH2_STEP_NONE;
+}
+// THRW fires on the excursion's last hit: final lap, and nothing later in it.
+bool ch2EvoIsLastHit(uint8_t i) {
+  if (!ch2EvoIs(CH2_EVO_THRW) || !ch2EvoFinalLap(i)) return false;
+  for (uint8_t j = i + 1; j < seq.len; j++) if (ch2EvoStepOn(j)) return false;
+  return true;
 }
 
-// Called once, the instant an excursion BEGINS (root -> excursion). Picks
-// this excursion's octave offset and/or extra step based on the mode's
-// kind, biased away from repeating whatever the previous excursion did —
-// "changes again to a slightly different note" rather than the same
-// change every time. Nothing here persists past the excursion; there's
-// nothing to undo when it ends, only overlay reads to stop happening.
+void ch2SwelRestore() {
+  if (!ch2SwelOn) return;
+  if (ch2Amount == ch2SwelLast)         ch2Amount      = ch2SwelBase;
+  if (ch2DetuneCents == ch2SwelLastDet) ch2DetuneCents = ch2SwelBaseDet;
+  ch2SwelOn = false;
+}
+// Called every DRIFT step during a SWEL excursion, BEFORE that step's hit.
+void ch2SwelStep() {
+  if (!ch2SwelOn) return;
+  if (ch2Amount != ch2SwelLast)         ch2SwelBase    = ch2Amount;        // pot moved — adopt it
+  if (ch2DetuneCents != ch2SwelLastDet) ch2SwelBaseDet = ch2DetuneCents;
+  uint16_t needed = (uint16_t)CH2_EVO_PRESET[ch2EvolSel].excBars * 16;
+  uint32_t prog = ((uint32_t)(ch2EvoStepsInSeg + 1) * 256UL) / needed;   // 0..256 across the bar
+  if (prog > 256) prog = 256;
+  ch2Amount      = (uint8_t)(ch2SwelBase + (((uint32_t)(255 - ch2SwelBase) * prog) >> 8));
+  ch2DetuneCents = (int16_t)(ch2SwelBaseDet + (((int32_t)(30 - ch2SwelBaseDet) * (int32_t)prog) >> 8));
+  ch2SwelLast = ch2Amount; ch2SwelLastDet = ch2DetuneCents;
+}
+
+void ch2ThrowStart() {
+  if (ch2EchoDelay == 0) memset(ch2EchoBuf, 0, sizeof(ch2EchoBuf));  // echo was off: no stale tail
+  uint32_t d = (3UL * 245760UL) / (uint32_t)seq.tempo;              // dotted 8th
+  ch2EchoDelay  = (uint16_t)constrain(d, (uint32_t)1, (uint32_t)(CH2_ECHO_LEN - 1));
+  ch2EchoFb     = 200;                                               // ~-2dB per repeat
+  ch2ThrowPhase = 1;
+  ch2ThrowSteps = 12;                                                // rings over the downbeat
+}
+// Once per DRIFT step. Phase 1 -> 2 drops feedback to 0 but KEEPS the delay
+// so the line plays itself out (no hard cut); phase 2 -> 0 hands the echo
+// back to the user's ECHO setting.
+void ch2ThrowTick() {
+  if (!ch2ThrowPhase) return;
+  if (ch2ThrowSteps) { ch2ThrowSteps--; return; }
+  if (ch2ThrowPhase == 1) { ch2ThrowPhase = 2; ch2EchoFb = 0; ch2ThrowSteps = 16; }
+  else                    { ch2ThrowPhase = 0; ch2ApplyEcho(); }
+}
+
+// Called once, the instant an excursion BEGINS (root -> excursion).
 void ch2EvoStartExcursion() {
-  ch2EvoOctOffset = 0; ch2EvoExtraStep = -1; ch2EvoExtraNote = CH2_STEP_NONE;
-  uint8_t kind = CH2_EVO_PRESET[ch2EvolSel].kind;
-
-  bool wantOct = (kind == CH2_EVO_KIND_OCT_ALT || kind == CH2_EVO_KIND_OCT_DEEP ||
-                  kind == CH2_EVO_KIND_ADD_OCT);
-  bool wantAdd = (kind == CH2_EVO_KIND_ADD_STEP || kind == CH2_EVO_KIND_ADD_OCT);
-  bool wantStut = (kind == CH2_EVO_KIND_STUTTER);
-
-  if (kind == CH2_EVO_KIND_RANDOM) {   // WILD — fresh 3-way pick every time
-    uint8_t r = (uint8_t)random(3);
-    wantOct = (r != 2); wantAdd = (r == 2);
+  uint8_t k = CH2_EVO_PRESET[ch2EvolSel].kind;
+  if (k == CH2_EVO_WILD) {
+    uint8_t r;
+    do { r = (uint8_t)(1 + random(6)); } while (r == ch2EvoLastWild);
+    ch2EvoLastWild = r; k = r;
   }
-
-  if (wantOct) {
-    int8_t dir;
-    if (kind == CH2_EVO_KIND_OCT_DEEP) {
-      // always down, but vary the AMOUNT (1 or 2 octaves) so it's not the
-      // exact same dip every time
-      dir = (ch2EvoLastOctDir == -1) ? -2 : -1;
-    } else {
-      // alternate up/down, one octave each way — avoid repeating last time
-      dir = (ch2EvoLastOctDir >= 0) ? -1 : 1;
-      if (kind == CH2_EVO_KIND_RANDOM) dir = random(2) ? 1 : -1;  // WILD: no memory bias
-    }
-    ch2EvoOctOffset  = (int8_t)(dir * 12);
-    ch2EvoLastOctDir = dir;
+  ch2EvoKind = k;
+  switch (k) {
+    case CH2_EVO_ANSW: ch2EvoDegShift = (ch2EvoDegShift == 2) ? 4 : 2; break;
+    case CH2_EVO_ROTA: ch2EvoRot      = (ch2EvoRot == 2) ? 1 : 2;      break;
+    case CH2_EVO_DROP: {
+      bool anyOdd = false;
+      for (uint8_t i = 1; i < seq.len; i += 2) if (ch2Steps[i]) { anyOdd = true; break; }
+      ch2EvoDropOdd = anyOdd;
+    } break;
+    case CH2_EVO_FILL: ch2EvoFillBase = -1; break;
+    case CH2_EVO_SWEL:
+      ch2SwelOn = true;
+      ch2SwelBase = ch2SwelLast = ch2Amount;
+      ch2SwelBaseDet = ch2SwelLastDet = ch2DetuneCents;
+      break;
+    default: break;
   }
-
-  if (wantAdd) {
-    uint8_t cand[NUM_STEPS], n = 0;
-    for (uint8_t i = 0; i < NUM_STEPS; i++)
-      if (!ch2Steps[i] && (int8_t)i != ch2EvoLastExtraStep) cand[n++] = i;
-    if (n == 0)   // everything's on, or the only free slot was last time's — allow a repeat
-      for (uint8_t i = 0; i < NUM_STEPS; i++) if (!ch2Steps[i]) cand[n++] = i;
-    if (n > 0) {
-      uint8_t pick = cand[random(n)];
-      ch2EvoExtraStep    = (int8_t)pick;
-      ch2EvoLastExtraStep = (int8_t)pick;
-      // borrow the note from the nearest active step so the extra hit is
-      // harmonically related to what's actually playing, not an arbitrary
-      // interval — falls back to ROOT if the pattern has no active steps at all
-      int8_t note = CH2_STEP_NONE;
-      for (uint8_t d = 1; d < NUM_STEPS && note == CH2_STEP_NONE; d++) {
-        uint8_t a = (pick + d) % NUM_STEPS, b = (pick + NUM_STEPS - d) % NUM_STEPS;
-        if (ch2Steps[a] && ch2StepNote[a] != CH2_STEP_NONE) note = ch2StepNote[a];
-        else if (ch2Steps[b] && ch2StepNote[b] != CH2_STEP_NONE) note = ch2StepNote[b];
-      }
-      ch2EvoExtraNote = (note == CH2_STEP_NONE) ? 0 : note;   // 0 = ROOT
-    }
-  }
-
-  if (wantStut) {
-    uint8_t cand[NUM_STEPS], n = 0;
-    for (uint8_t i = 0; i < NUM_STEPS; i++) {
-      uint8_t nxt = (i + 1) % NUM_STEPS;
-      if (ch2Steps[i] && ch2StepNote[i] != CH2_STEP_NONE && !ch2Steps[nxt]) cand[n++] = i;
-    }
-    if (n > 0) {
-      uint8_t src = cand[random(n)];
-      ch2EvoExtraStep = (int8_t)((src + 1) % NUM_STEPS);
-      ch2EvoExtraNote = ch2StepNote[src];
-    }
-  }
-  ui.dirty = true;   // no per-cell marker currently renders EVOLVE's excursion
-                      // state (ch2EvoExtraStep/ch2EvoInExcursion are read-only
-                      // audio-timing flags — see ch2EvoStepOn/ch2EvoNoteAt, not
-                      // drawn anywhere in drawStepCellEx), so there's nothing
-                      // on screen that actually needs repainting here. This
-                      // used to also set cellsDirty/cellIdx=0, which swept a
-                      // full 16-cell redraw across whichever screen was up —
-                      // acid's grid or DRIFT's — every time EVOLVE flipped
-                      // segments (periodic, tied to the pattern loop). That's
-                      // the visible "steps redrawing after every loop" you'd
-                      // see with EVOLVE on, for no actual visual change.
+  ui.dirty = true;   // nothing on screen shows excursion state; no cell sweep
 }
 
-// Called once, the instant an excursion ENDS (excursion -> root). Nothing
-// to restore — the overlay reads (ch2EvoStepOn/ch2EvoNoteAt/the octave add
-// in triggerCh2Pulse) all already gate on ch2EvoInExcursion, so clearing
-// the flag is the entire revert. This is the payoff of not having a
-// shadow copy: reverting can't desync because there's nothing to desync.
+// Called once, the instant an excursion ENDS. Every overlay gates on
+// ch2EvoKind, so clearing it IS the revert; SWEL has a value to put back.
+// A THRW in flight keeps ringing on its own counter — that's the point.
 void ch2EvoEndExcursion() {
-  ch2EvoOctOffset = 0; ch2EvoExtraStep = -1; ch2EvoExtraNote = CH2_STEP_NONE;
-  ui.dirty = true;   // see ch2EvoStartExcursion() above — same reasoning,
-                      // no cellsDirty sweep needed, nothing visual to revert.
+  ch2SwelRestore();
+  ch2EvoKind = 0;
+  ui.dirty = true;
 }
-// Force back to the ROOT segment and zero the cadence counter. Called
-// everywhere the real pattern changes under EVOLVE's feet (record, clear,
-// PATT load, patch load, manual grid edit) or EVOLVE turns on from OFF —
-// same call sites v1's ch2EvoResync() used, same reasoning (don't let
-// state computed against the OLD pattern keep being read against a new
-// one), just a much smaller thing to reset now that there's no shadow copy.
+// Force back to ROOT and zero the cadence — called wherever the real pattern
+// changes under EVOLVE (record, clear, PATT load, patch load, grid edit) or
+// the mode changes. Also cancels a throw so it can't outlive EVOLVE.
 void ch2EvoResetCadence() {
   if (ch2EvoInExcursion) ch2EvoEndExcursion();
+  ch2SwelRestore();
+  ch2EvoKind = 0;
+  if (ch2ThrowPhase) { ch2ThrowPhase = 0; ch2ThrowSteps = 0; ch2ApplyEcho(); }
   ch2EvoInExcursion = false;
   ch2EvoStepsInSeg  = 0;
 }
@@ -1999,12 +2383,206 @@ bool ch2Recording = false;
 // loop of the pattern captures the motion. Release REC and recorded lanes
 // play back per step (advanceStep) while un-recorded pots stay live. Re-tap
 // the REC pad to clear all lanes. Stored as raw pot >> 2 (0-255/step).
-uint8_t  ch2AutoVal[3][NUM_STEPS] = {{0}};  // recorded value per lane per step
+uint8_t  ch2AutoVal[3][CH2_AUTO_LEN] = {{0}};  // recorded value per lane, index = bar*16 + step
 uint8_t  ch2AutoRec   = 0;           // bit L set = lane L has a recording
 uint8_t  ch2RecActive = 0;           // bit L set = actively recording now (transient)
 int      ch2RecSnap[3] = {-1,-1,-1}; // raw pot at REC-arm, for move detection
 bool     ch2PrevRecArmed = false;
 uint32_t gCh2RecClrFlashMs = 0;      // clear-all ack flash timer
+
+// ── REC v2: TAKES ──────────────────────────────────────────────────
+// Why v1 kept only "a small section": while REC was on, every armed lane
+// wrote the knob's CURRENT value into the playhead step on every tick, for
+// as long as REC stayed on — moving or not. So the loop after a sweep
+// overwrote the sweep with a flat line, and anything longer than one
+// pattern loop recorded over its own start.
+//
+// Now a lane records a TAKE: it begins the moment you move the knob, records
+// what the knob does (moving or still — still = "hold the final value") for
+// exactly one recording length, then ends where it began and plays back.
+// If the knob is STILL MOVING when the take gets back to its start, the
+// recording doubles in length instead (1 -> 2 -> 4 bars) and keeps going,
+// so a long sweep is captured whole. Other lanes are repeated to fill the
+// new length, so they don't change.
+//
+// "Bar" = one pattern loop (seq.len steps). Positions are counted in steps
+// in playback order, so this assumes forward playback; in REV/random modes
+// a take still records in time order and replays forward.
+uint8_t  ch2AutoBars = 1;              // recording length: 1, 2 or 4 pattern loops
+uint8_t  ch2AutoBar  = 0xFF;           // playback bar 0..bars-1; 0xFF = restart at the next loop top
+uint8_t  ch2TakeBuf[3][CH2_AUTO_LEN];  // the take being recorded, in time order
+uint8_t  ch2TakeLen[3]   = {0,0,0};    // steps captured so far
+uint8_t  ch2TakeStart[3] = {0,0,0};    // where it began (absolute step in the recording)
+int      ch2RecRaw[3]    = {0,0,0};    // latest knob value per lane (DRIFT pot block)
+int      ch2RecPrevRaw[3]= {-1,-1,-1}; // movement detector reference
+uint32_t ch2RecMoveMs[3] = {0,0,0};    // last real movement
+#define  CH2_REC_STILL_MS 300          // no movement this long = not moving
+
+// ── REC v3: FULL DETAIL (Dec 2026) ─────────────────────────────────
+// v2 kept ONE value per step, sampled the instant the step began, and
+// played it back as a jump (OCT, DCY) or a one-step ramp (AMT). Anything the
+// knob did inside a step was lost — a fast flick became a slow ramp or
+// vanished — so neither the speed nor the shape of a move came back.
+// AMT and DCY now record CH2_SUB points per step (8 = every ~16 ms at 120
+// BPM) and play back gliding between them at control rate. OCT stays one
+// value per step: it only matters at the moment a note starts.
+// ch2AutoVal[] (per step) is still kept for every lane — it's what the save
+// slots hold; ch2AutoHi[] is the detail for AMT/DCY. Index = stepIdx*8+sub.
+#define CH2_SUB 8
+uint8_t  ch2AutoHi[2][CH2_AUTO_LEN * CH2_SUB];   // lanes 1 (AMT), 2 (DCY)
+uint8_t  ch2TakeHi[2][CH2_AUTO_LEN * CH2_SUB];   // take in time order
+uint8_t  ch2SubCur[2][CH2_SUB];                  // the step in progress
+int8_t   ch2SubLast[2] = {-1, -1};               // highest sub written this step
+// Sub position inside the current step, from the master clock (0..7) and the
+// same position in Q8 (for playback interpolation).
+inline uint16_t ch2SubPosQ8() {
+  if (!seq.interval) return 0;
+  uint32_t el = micros() - seq.lastUs;
+  if (el >= seq.interval) return (uint16_t)(CH2_SUB * 256 - 1);
+  return (uint16_t)(((uint64_t)el * (CH2_SUB * 256)) / seq.interval);
+}
+// Collect lane L's (1/2) current value into the step in progress.
+inline void ch2SubCollect(uint8_t L, int raw) {
+  if (L == 0) return;
+  const uint8_t h = L - 1, v = (uint8_t)(raw >> 2);
+  int8_t sub = (int8_t)(ch2SubPosQ8() >> 8);
+  if (ch2SubLast[h] < 0) { for (int8_t k = 0; k <= sub; k++) ch2SubCur[h][k] = v; }
+  else for (int8_t k = (int8_t)(ch2SubLast[h] + 1); k <= sub; k++) ch2SubCur[h][k] = v;
+  ch2SubCur[h][sub] = v;              // newest wins within a sub
+  if (sub > ch2SubLast[h]) ch2SubLast[h] = sub;
+}
+// Close the step in progress into the take (fill the unvisited tail).
+inline void ch2SubFlush(uint8_t L, uint8_t stepInTake) {
+  if (L == 0) return;
+  const uint8_t h = L - 1;
+  uint8_t last = (ch2SubLast[h] >= 0) ? ch2SubCur[h][ch2SubLast[h]] : (uint8_t)(ch2RecRaw[L] >> 2);
+  for (int8_t k = (int8_t)(ch2SubLast[h] + 1); k < CH2_SUB; k++) ch2SubCur[h][k] = last;
+  if (stepInTake < CH2_AUTO_LEN) memcpy(&ch2TakeHi[h][stepInTake * CH2_SUB], ch2SubCur[h], CH2_SUB);
+  ch2SubLast[h] = -1;
+}
+
+inline uint8_t ch2AutoSpb() { return (seq.len && seq.len <= 16) ? seq.len : 16; }
+inline uint8_t ch2AutoTotal() { return (uint8_t)(ch2AutoBars * ch2AutoSpb()); }
+inline uint8_t ch2AutoIdx(uint8_t a) { uint8_t spb = ch2AutoSpb(); return (uint8_t)((a / spb) * 16 + (a % spb)); }
+inline uint8_t ch2AutoAbsNow() {
+  uint8_t b = (ch2AutoBar == 0xFF || ch2AutoBar >= ch2AutoBars) ? 0 : ch2AutoBar;
+  return (uint8_t)(b * ch2AutoSpb() + (seq.cur < ch2AutoSpb() ? seq.cur : 0));
+}
+// Detail from per-step values (slot loads / older saves): glide step to step.
+void ch2AutoHiFromSteps() {
+  const uint8_t total = ch2AutoTotal();
+  for (uint8_t h = 0; h < 2; h++)
+    for (uint8_t a = 0; a < total; a++) {
+      int v0 = ch2AutoVal[h + 1][ch2AutoIdx(a)], v1 = ch2AutoVal[h + 1][ch2AutoIdx((uint8_t)((a + 1) % total))];
+      for (uint8_t k = 0; k < CH2_SUB; k++)
+        ch2AutoHi[h][ch2AutoIdx(a) * CH2_SUB + k] = (uint8_t)(v0 + ((v1 - v0) * k) / CH2_SUB);
+    }
+}
+// Restart playback from bar 1 at the next loop top (transport / DRIFT start, loads).
+void ch2AutoResync() { ch2AutoBar = 0xFF; }
+
+// Grow the recording, repeating the existing bars into the new ones.
+void ch2AutoExpand(uint8_t newBars) {
+  for (uint8_t L = 0; L < 3; L++)
+    for (uint8_t b = ch2AutoBars; b < newBars; b++)
+      for (uint8_t i = 0; i < 16; i++)
+        ch2AutoVal[L][b * 16 + i] = ch2AutoVal[L][(b % ch2AutoBars) * 16 + i];
+  for (uint8_t h = 0; h < 2; h++)
+    for (uint8_t b = ch2AutoBars; b < newBars; b++)
+      memcpy(&ch2AutoHi[h][b * 16 * CH2_SUB], &ch2AutoHi[h][(b % ch2AutoBars) * 16 * CH2_SUB], 16 * CH2_SUB);
+  ch2AutoBars = newBars;
+}
+
+void ch2TakeBegin(uint8_t L, int raw) {
+  ch2RecActive   |= (uint8_t)(1 << L);
+  ch2TakeStart[L] = ch2AutoAbsNow();
+  ch2TakeBuf[L][0] = (uint8_t)(raw >> 2);
+  ch2TakeLen[L]   = 1;
+  if (L) { ch2SubLast[L - 1] = -1; ch2SubCollect(L, raw); }   // detail for this step starts now
+  ch2RecMoveMs[L] = millis();
+  ui.valDirty = true;
+}
+
+// Write the take into the lane. Everything after the last captured step,
+// round to where the take began, holds the final value.
+void ch2TakeCommit(uint8_t L) {
+  uint8_t bit = (uint8_t)(1 << L);
+  if (!(ch2RecActive & bit)) return;
+  ch2RecActive &= (uint8_t)~bit;
+  uint8_t n = ch2TakeLen[L];
+  if (L && n && ch2SubLast[L - 1] >= 0) ch2SubFlush(L, (uint8_t)(n - 1));   // step in progress
+  if (n) {
+    uint8_t total = ch2AutoTotal(), last = ch2TakeBuf[L][n - 1];
+    for (uint8_t k = 0; k < total; k++)
+      ch2AutoVal[L][ch2AutoIdx((uint8_t)((ch2TakeStart[L] + k) % total))] = (k < n) ? ch2TakeBuf[L][k] : last;
+    if (L) {
+      const uint8_t h = L - 1;
+      const uint16_t n8 = (uint16_t)n * CH2_SUB, tot8 = (uint16_t)total * CH2_SUB;
+      const uint8_t lastHi = ch2TakeHi[h][n8 - 1];
+      for (uint16_t k = 0; k < tot8; k++) {
+        const uint8_t a = (uint8_t)((ch2TakeStart[L] + k / CH2_SUB) % total);
+        ch2AutoHi[h][ch2AutoIdx(a) * CH2_SUB + (k % CH2_SUB)] = (k < n8) ? ch2TakeHi[h][k] : lastHi;
+      }
+    }
+    ch2AutoRec |= bit;
+  }
+  ch2TakeLen[L] = 0;
+  ch2RecSnap[L] = ch2RecRaw[L];   // re-arming this lane needs NEW movement, not "knob isn't where REC started"
+  ui.valDirty = true;
+}
+void ch2TakeFinishAll() { for (uint8_t L = 0; L < 3; L++) ch2TakeCommit(L); }
+
+// Once per DRIFT step, after the bar counter has moved, BEFORE playback.
+void ch2TakeStep() {
+  if (!ch2RecActive) return;
+  for (uint8_t L = 0; L < 3; L++) {
+    if (!(ch2RecActive & (1 << L))) continue;
+    if (L) ch2SubFlush(L, (uint8_t)(ch2TakeLen[L] - 1));         // the step that just ended, in detail
+    if (ch2TakeLen[L] >= ch2AutoTotal()) {                       // back where it began
+      bool moving = (millis() - ch2RecMoveMs[L]) < CH2_REC_STILL_MS;
+      if (moving && ch2AutoBars < 4) {
+        ch2AutoExpand((uint8_t)(ch2AutoBars * 2));               // keep going, twice as long
+        // Re-point playback at where we really are in the longer recording.
+        uint8_t a = (uint8_t)((ch2TakeStart[L] + ch2TakeLen[L]) % ch2AutoTotal());
+        ch2AutoBar = (uint8_t)(a / ch2AutoSpb());
+      } else {
+        ch2TakeCommit(L);
+        continue;
+      }
+    }
+    ch2TakeBuf[L][ch2TakeLen[L]++] = (uint8_t)(ch2RecRaw[L] >> 2);
+    if (L) ch2SubCollect(L, ch2RecRaw[L]);                       // new step's first detail point
+  }
+}
+
+// Wipe all recorded motion (REC long-press, DRIFT reset).
+void ch2AutoClear() {
+  ch2AutoRec = 0; ch2RecActive = 0; ch2AutoBars = 1; ch2AutoBar = 0xFF;
+  for (uint8_t L = 0; L < 3; L++) { ch2TakeLen[L] = 0; for (uint8_t i = 0; i < CH2_AUTO_LEN; i++) ch2AutoVal[L][i] = 0; }
+  memset(ch2AutoHi, 0, sizeof ch2AutoHi); ch2SubLast[0] = ch2SubLast[1] = -1;
+}
+
+// Persist / restore the 4-bar block that rides alongside a Ch2SettingsX.
+void ch2AutoXFill(Ch2AutoX& x) {
+  memset(&x, 0, sizeof(x));
+  x.valid = CH2AUTOX_VALID; x.bars = ch2AutoBars;
+  for (uint8_t L = 0; L < 3; L++) for (uint8_t i = 0; i < CH2_AUTO_LEN; i++) x.val[L][i] = ch2AutoVal[L][i];
+}
+// Call AFTER the legacy 16-step copy: if this save has no 4-bar block (older
+// firmware), the 16 steps it just loaded become a 1-bar recording.
+void ch2AutoXLoad(uint8_t i) {
+  Ch2AutoX x; EEPROM.get(CH2AUTOX_ADDR(i), x);
+  ch2RecActive = 0;
+  for (uint8_t L = 0; L < 3; L++) ch2TakeLen[L] = 0;
+  if (x.valid == CH2AUTOX_VALID && (x.bars == 1 || x.bars == 2 || x.bars == 4)) {
+    ch2AutoBars = x.bars;
+    for (uint8_t L = 0; L < 3; L++) for (uint8_t k = 0; k < CH2_AUTO_LEN; k++) ch2AutoVal[L][k] = x.val[L][k];
+  } else {
+    ch2AutoBars = 1;
+  }
+  ch2AutoBar = 0xFF;
+  ch2AutoHiFromSteps();   // slots hold per-step values: glide between them (the current take may override, see loadCh2Settings)
+}
 
 // Apply a raw pot value (0-1023) to a DRIFT lane's parameter. Shared by
 // live reads, recording, and playback so all three map identically.
@@ -2025,14 +2603,72 @@ void ch2ApplyPotRaw(uint8_t lane, int raw) {
   }
 }
 
+// DRIFT decay persistence. Decay became a live pot (ch2EnvMLive) but was
+// never saved — Ch2SettingsX.decaySel still held the old, now-unread preset
+// index. So after a boot or slot load DRIFT decay sat at the 400ms fallback
+// until you visited the DRIFT screen, then jumped to the knob: DRIFT sounded
+// different depending on whether you'd opened its screen. Packed into that
+// same byte with NO layout/magic change, so existing saves stay valid:
+//   bit7 set   -> bits 0-6 = raw DCY pot >> 3 (128 steps over the log range)
+//   bit7 clear -> legacy save, no decay stored: leave decay as it is
+#define CH2_DCY_SAVED_FLAG 0x80
+uint8_t ch2PackDecay() {
+  if (!ch2EnvMLive) return ch2DecaySel & 7;   // decay never set — save legacy byte
+  return (uint8_t)(CH2_DCY_SAVED_FLAG | (ch2DcyDisplay >> 3));
+}
+void ch2UnpackDecay(uint8_t v) {
+  if (v & CH2_DCY_SAVED_FLAG) ch2ApplyPotRaw(2, (int)(v & 0x7F) << 3);
+}
+// Bars read ch2OctDisplay / ch2AmtDisplay, which only ch2ApplyPotRaw() set —
+// so after a load the DRIFT bars showed the PREVIOUS sound's values. Re-derive
+// them from the loaded parameters (inverse of ch2ApplyPotRaw's lanes 0/1).
+void ch2SyncDisplays() {
+  ch2OctDisplay = (uint16_t)(((int)ch2Octave + 2) * 1024 / 5 + 102);   // centre of the octave band
+  ch2AmtDisplay = (ch2Sound == 1 || ch2Sound == 7)
+                ? (uint16_t)(((int32_t)ch2DetuneCents * 1023L) / 30)
+                : (uint16_t)((uint16_t)ch2Amount << 2);
+}
+
 // Per-step automation playback: for each recorded lane not being actively
 // recorded, apply its stored value for the current step. Runs whenever
 // DRIFT plays (edit mode or under the acid screen).
 void ch2AutoPlayback() {
   if (!ch2AutoRec) return;
+  uint8_t idx = ch2AutoIdx(ch2AutoAbsNow());
   for (uint8_t L = 0; L < 3; L++)
     if ((ch2AutoRec & (1 << L)) && !(ch2RecActive & (1 << L)))
-      ch2ApplyPotRaw(L, (int)ch2AutoVal[L][seq.cur] << 2);
+      ch2ApplyPotRaw(L, (L ? (int)ch2AutoHi[L - 1][idx * CH2_SUB] : (int)ch2AutoVal[L][idx]) << 2);
+}
+
+// Smooth AMT playback: glide between this step's value and the next step's
+// across the step, at control rate, instead of jumping once per step. AMT is
+// the only lane worth it — it shapes a note WHILE it sounds. OCT can only
+// jump; DCY is read when a note starts. Lane 1 is plain assignments, cheap.
+// v3: AMT and DCY glide through the full-detail recording (8 points per
+// step), interpolated at control rate. DCY is recomputed only when its value
+// actually changes (its mapping uses float exp/pow).
+void ch2AutoSmooth() {
+  if (!driftPlaying || !seq.running || !seq.interval) return;
+  static int lastDcy = -1;
+  const uint8_t total = ch2AutoTotal();
+  const uint8_t a = ch2AutoAbsNow();
+  const uint16_t q = ch2SubPosQ8();
+  const uint8_t sub = (uint8_t)(q >> 8), fr = (uint8_t)q;
+  for (uint8_t L = 1; L <= 2; L++) {
+    if (!(ch2AutoRec & (1 << L)) || (ch2RecActive & (1 << L))) { if (L == 2) lastDcy = -1; continue; }
+    const uint8_t h = L - 1;
+    // Each recorded point is the knob at the END of its 1/8-step slice, so it
+    // belongs one slice later: glide from point g-1 to point g across slice g
+    // (measured on the host: without this, playback ran ~10 ms early).
+    const uint16_t tot8 = (uint16_t)total * CH2_SUB;
+    const uint16_t g  = (uint16_t)(a * CH2_SUB + sub);
+    const uint16_t g0 = (uint16_t)((g + tot8 - 1) % tot8);
+    const int v0 = ch2AutoHi[h][ch2AutoIdx((uint8_t)(g0 / CH2_SUB)) * CH2_SUB + (g0 % CH2_SUB)];
+    const int v1 = ch2AutoHi[h][ch2AutoIdx(a) * CH2_SUB + sub];
+    const int v = v0 + (((v1 - v0) * fr) >> 8);
+    if (L == 1) ch2ApplyPotRaw(1, v << 2);
+    else if (v != lastDcy) { lastDcy = v; ch2ApplyPotRaw(2, v << 2); }
+  }
 }
 
 // Last note ch1 actually SOUNDED (0-59 noteFreq index), captured inside
@@ -2049,6 +2685,11 @@ void ch2AutoPlayback() {
 // always-true and pin the follow to a garbage top note before ch1 ever
 // plays.
 int16_t gLastCh1Note = -1;
+// CANN: what acid had sounded by the start of the previous step / this step.
+// Shifted at the top of every advanceStep(), so gCanonPrev is the note acid
+// played two steps ago. Falls back to the pattern's own note when acid is
+// stopped, so CANN still moves.
+int16_t gCanonPrev = -1, gCanonCur = -1;
 
 // Publish verb params for the current preset. No tempo dependency, so
 // unlike echo this only needs calling from apply + load — not per trigger.
@@ -2083,7 +2724,9 @@ volatile uint32_t ch2ArpgPhase  = 0;     // ARPG: its own phase accumulator
 volatile uint8_t  ch2ArpgStep   = 0;     // ARPG: which of the 3 ratios is current (0-2)
 volatile uint16_t ch2ArpgCtr    = 0;     // ARPG: samples remaining at the current step (needs >255)
 volatile uint16_t ch2GongIdx    = 0;     // GONG: independent FM-index decay
-volatile uint32_t ch2NoiseLfsr  = 0x1234567;  // NOIZ: xorshift32 noise state (never 0)
+volatile uint32_t ch2NoiseLfsr  = 0x1234567;  // xorshift32 noise state (never 0) — PLUK excitation seed
+volatile uint16_t ch2KsDelayQ8  = 64 * 256;   // PLUK: string period in samples, Q8 (core 0 writes)
+volatile bool     ch2KsPluck    = false;      // PLUK: raised on trigger; core 1 builds the excitation
 volatile int16_t  ch2NoiseLp    = 0;     // NOIZ: one-pole lowpass state (colour filter)
 volatile uint32_t ch2NoisePhase = 0;     // NOIZ: clock accumulator — sets noise pitch from the note
 volatile uint32_t ch2VowP1      = 0;     // VOWEL: formant-1 phase (absolute Hz, not a ratio)
@@ -2117,36 +2760,64 @@ const uint8_t FX_PAD_MAP[8] = {0,1,2,3,4,5,6,7};    // None OctUp Retrig Stutter
 // =====================================================================
 // NOTE TRIGGER
 // =====================================================================
-void triggerNote(uint8_t freqIdx, bool accent, bool gl) {
+// slideIn: the previous note that played asked to slide into this one.
+// Then it's LEGATO, the 303 way: no new attack — amp and filter envelopes
+// carry on from where they are — and the pitch glides there exponentially.
+// Same pitch + slideIn = a tie (the note simply keeps going).
+// slideLen: 0=303 1=MED 2=LNG 3=STP (the old full-step glide).
+void triggerNote(uint8_t freqIdx, bool accent, bool slideIn, uint8_t slideLen) {
   gLastCh1Note = freqIdx;  // FOLW source — see declaration
   uint16_t f = noteFreq[constrain((int)freqIdx, 0, 59)] / 2;
+  int32_t  fQ8 = (int32_t)f << 8;
 
-  if ((gl || gPorta) && seq.running && f != gFreq) {
-    int32_t ticks;
-    if (gl) {
-      ticks = (int32_t)((uint64_t)seq.interval * MOZZI_CONTROL_RATE / 1000000UL);
-      if (ticks < 2) ticks = 2;
-    } else {
-      // portamento: speed 1-8 → ticks 32,24,16,12,8,6,4,2
-      const uint8_t portaTicks[8] = {32,24,16,12,8,6,4,2};
-      ticks = portaTicks[gPortaSpeed - 1];
-    }
-    gTarget    = f;
-    int32_t diff = ((int32_t)f - (int32_t)gFreq) << 8;
-    gGlideStep = diff / ticks;
-    if (gGlideStep == 0) gGlideStep = (diff > 0) ? 1 : -1;
-    gGlide     = true;
-  } else {
-    gFreq   = f;
-    gFreqFP = (int32_t)f << 8;
-    gGlide  = false;
-    cnt     = 0;
+  // Only legato if the old note is genuinely still sounding — after a stop,
+  // a rest or a fully decayed note there's nothing to connect to, and a
+  // "legato" note with no attack would be silent.
+  bool legato = slideIn && seq.running && gVolSub < 300;
+
+  if (legato && fQ8 != aFreqQ8) {
+    float tauMs;
+    if (slideLen >= 3) tauMs = (float)seq.interval / 4000.0f;   // ~98% by the step's end
+    else               tauMs = (float)SLIDE_TAU_MS[slideLen];
+    if (tauMs < 4.0f) tauMs = 4.0f;
+    gSlideK      = 1.0f - expf(-(1000.0f / MOZZI_CONTROL_RATE) / tauMs);
+    gSlideLog    = log2f((float)max((int32_t)256, aFreqQ8));   // from wherever we are now (mid-slide ok)
+    gSlideTgtLog = log2f((float)fQ8);
+    gTarget      = f;
+    gGlide       = true;
+  } else if (!legato) {
+    gFreq       = f;
+    gFreqFP     = fQ8;
+    gTarget     = f;
+    gGlide      = false;
+    aFreqQ8     = fQ8;
+    gFreqQ8End  = fQ8;
+    gFreqQ8Ramp = 0;
+    cnt         = 0;
+    cntFrac     = 0;
+    subFlip     = 0;          // SUB SQUARE starts in phase with the carrier, every note
+    acidBlepInvFor(f);        // PolyBLEP width for the new pitch, before its first sample
+    cnt2 = 0x5555; cnt3 = 0xAAAA; cnt2Frac = cnt3Frac = 0;   // SUPERSAW: spread start phases, same every note
   }
+  // (legato onto the same pitch: tie — touch nothing)
 
-  gVolSub    = accent ? -60 : 30;  // accent = boosted above full volume, normal = slight attenuation
-  gEnvCutoff = accent ? (int16_t)min((int)gEnvCutNorm * 2, 255) : gEnvCutNorm;  // 303 cutoff sweep (needs CUT pot low); accent auto-scales
-  gEnvRes    = accent ? ACCENT_RES_FIXED    : ENV_RES_NORMAL;     // resonance sweep (caps at gResCap)
-  gAccentActive = accent;  // accented notes get a slower filter-envelope decay (303-style "wah")
+  if (!legato) {
+    if (gAcidFiltReset) {            // deferred SOUND-change / load reset (see its declaration)
+      filtA = filtB = 0; filtA2 = filtB2 = 0; HA1 = HB1 = HA2 = HB2 = 0;
+      gAcidFiltReset = false;
+    }
+    gVolSub    = accent ? accVolSub() : 30;  // accent = boosted above full volume (MODE pad 7 sets how much)
+    gEnvCutoff = accent ? accEnvCut() : gEnvCutNorm;  // 303 cutoff sweep (needs CUT pot low); accent auto-scales
+    gEnvRes    = accent ? accRes()    : ENV_RES_NORMAL;     // resonance sweep (caps at gResCap)
+    gAccentActive = accent;  // accented notes get a slower filter-envelope decay (303-style "wah")
+    if (accent) accSweepCharge();
+  } else if (accent) {
+    // Accent on a slid-into note: no re-attack (that would click and break
+    // the phrase), but the resonance swells — the 303 accent-slide squeal.
+    if (gEnvRes < accRes()) gEnvRes = accRes();
+    gAccentActive = true;
+    accSweepCharge();
+  }
   gLastStepMs= millis();
 }
 
@@ -2162,6 +2833,7 @@ void triggerNote(uint8_t freqIdx, bool accent, bool gl) {
 // triggers the tail simply rings at the old time, which is fine).
 // One integer divide per trigger; core 1 reads the two volatiles.
 void ch2ApplyEcho() {
+  if (ch2ThrowPhase) return;   // an EVOLVE THRW owns the echo until it drains
   // preset:            OFF  8D 1/4  4D 1/2  8FB 4FB 2FB
   static const uint8_t M[8]  = {0,  3,  4,  6,  8,  2,  4,  8};  // x 16th
   static const uint8_t FB[8] = {0, 76, 76, 76, 76,168,168,168};  // Q8
@@ -2173,14 +2845,150 @@ void ch2ApplyEcho() {
   ch2EchoFb    = FB[s];
 }
 
+// ── DRIFT HARMONY: the scale DRIFT harmonises against ─────────────────
+// With an explicit scale (MAJ/MIN/PENT/BLUES) that's simply SCALES[]. The
+// problem was CHROMATIC — the DEFAULT, and what every preset/walk loads in.
+// It used to pass intervals straight through, so "3RD" was always a MAJOR
+// 3rd and "7TH" a MAJOR 7th: CHRD/PDL/ECH1 and the NOTE keys played E and B
+// natural against acid riffs that are almost all C-minor (Eb, Bb). WALK
+// took random CHROMATIC steps. That's the "DRIFT sounds out of tune".
+// In chromatic mode the effective scale is now inferred from the notes the
+// acid pattern actually uses: start from natural minor (the acid default)
+// and flip each ambiguous degree to its other form only if the pattern uses
+// that form and not the default one — so a major riff gets major thirds,
+// a phrygian riff gets its b2, and a riff that never says gets minor.
+// Tonic = key + trans, so KEY WALK transpositions move DRIFT with acid.
+//
+// Chromatic mode also infers the riff's tonal CENTRE: the most-played pitch
+// class, with notes ON THE BEAT (steps 1/5/9/13) counted triple — a plain
+// count picks E for a C-E-G-E arpeggio, the beat weighting picks C. Ties go
+// to the first active step's note. Several Acid Walks are written
+// in G or D but load with key=C, so harmonising "around the key" put DRIFT
+// around the wrong note. With an explicit scale, the key IS the tonic.
+static uint8_t ch2PatternCentre() {          // pitch class relative to seq.key
+  if (seq.scale != 0) return 0;
+  uint8_t cnt[12] = {0}; int8_t first = -1;
+  for (uint8_t i = 0; i < seq.len && i < NUM_STEPS; i++) {
+    if (!seq.steps[i].active) continue;
+    uint8_t pc = (uint8_t)((((int)seq.origNote[i] - (int)seq.key) % 12 + 12) % 12);
+    cnt[pc] += ((i & 3) == 0) ? 3 : 1;          // downbeat weighting
+    if (first < 0) first = (int8_t)pc;
+  }
+  if (first < 0) return 0;
+  uint8_t best = (uint8_t)first;
+  for (uint8_t pc = 0; pc < 12; pc++) if (cnt[pc] > cnt[best]) best = pc;
+  return best;
+}
+static int16_t ch2Tonic() {
+  return (int16_t)seq.key + (int16_t)acidTrans() + (int16_t)ch2PatternCentre();
+}
+
+static uint8_t ch2EffScale(uint8_t* out) {
+  if (seq.scale != 0) {
+    uint8_t L = SCALE_LENS[seq.scale];
+    for (uint8_t k = 0; k < L; k++) out[k] = SCALES[seq.scale][k];
+    return L;
+  }
+  uint8_t ctr = ch2PatternCentre();
+  uint16_t used = 0;
+  for (uint8_t i = 0; i < seq.len && i < NUM_STEPS; i++)
+    if (seq.steps[i].active)
+      used |= (uint16_t)1 << ((((int)seq.origNote[i] - (int)seq.key - (int)ctr) % 12 + 24) % 12);
+  // Base: major if the riff has a major 3rd and no minor 3rd, else natural
+  // minor (the acid default). Then flip any degree the riff clearly uses in
+  // its other form — e.g. a b7 over a major 3rd gives mixolydian.
+  bool major = (used >> 4 & 1) && !(used >> 3 & 1);
+  uint16_t m = major ? 0xAB5 : 0x5AD;               // 0,2,4,5,7,9,11  /  0,2,3,5,7,8,10
+  static const uint8_t PAIR[4][2] = {{1,2},{3,4},{8,9},{10,11}};
+  for (uint8_t k = 0; k < 4; k++) {
+    uint8_t lo = PAIR[k][0], hi = PAIR[k][1];
+    uint8_t d = (m >> lo & 1) ? lo : hi;            // the form the base scale has
+    uint8_t a = (d == lo) ? hi : lo;                // the other form
+    if ((used >> a & 1) && !(used >> d & 1)) m = (uint16_t)((m & ~(1u << d)) | (1u << a));
+  }
+  uint8_t L = 0;
+  for (uint8_t pc = 0; pc < 12; pc++) if (m >> pc & 1) out[L++] = pc;
+  return L;
+}
+
+// Fold an index into the 0-59 note table by OCTAVES. The old constrain()
+// collapsed everything past either end onto one note — at OCT -2, or with
+// INV, whole phrases turned into a single repeated bottom C.
+static int16_t ch2Fold(int16_t idx) {
+  while (idx < 0)  idx += 12;
+  while (idx > 59) idx -= 12;
+  return idx;
+}
+
+// Snap an absolute note to the nearest in-scale note (ties go down).
+static int16_t ch2SnapToScale(int16_t idx) {
+  uint8_t sc[12]; uint8_t L = ch2EffScale(sc);
+  int16_t t = ch2Tonic();
+  int16_t rel = idx - t;
+  int16_t oct = (rel >= 0) ? rel / 12 : -((11 - rel) / 12);
+  int16_t best = idx; int bestD = 99;
+  for (int8_t o = -1; o <= 1; o++)
+    for (uint8_t k = 0; k < L; k++) {
+      int16_t cand = t + (oct + o) * 12 + sc[k];
+      int d = abs(cand - idx);
+      if (d < bestD || (d == bestD && cand < best)) { bestD = d; best = cand; }
+    }
+  return best;
+}
+
+// Move an absolute note by N scale DEGREES (diatonic step), after snapping.
+static int16_t ch2DiatonicStep(int16_t idx, int8_t degs) {
+  uint8_t sc[12]; uint8_t L = ch2EffScale(sc);
+  int16_t t   = ch2Tonic();
+  int16_t rel = ch2SnapToScale(idx) - t;
+  int16_t oct = (rel >= 0) ? rel / 12 : -((11 - rel) / 12);
+  int16_t pc  = rel - oct * 12;
+  int16_t j = 0;
+  for (uint8_t k = 0; k < L; k++) if (sc[k] == pc) { j = k; break; }
+  j += degs;
+  while (j < 0)  { j += L; oct--; }
+  while (j >= L) { j -= L; oct++; }
+  return t + oct * 12 + sc[j];
+}
+
+// Absolute scale-degree number of a note (after snapping), and back. Used
+// by CNTR (contrary motion is measured in degrees, not semitones) and TRNG.
+static int16_t ch2DegreeOf(int16_t idx) {
+  uint8_t sc[12]; uint8_t L = ch2EffScale(sc);
+  int16_t rel = ch2SnapToScale(idx) - ch2Tonic();
+  int16_t oct = (rel >= 0) ? rel / 12 : -((11 - rel) / 12);
+  int16_t pc  = rel - oct * 12, j = 0;
+  for (uint8_t k = 0; k < L; k++) if (sc[k] == pc) { j = k; break; }
+  return oct * (int16_t)L + j;
+}
+static int16_t ch2DegreeNote(int16_t deg, int16_t base) {   // base = tonic-relative register
+  uint8_t sc[12]; uint8_t L = ch2EffScale(sc);
+  int16_t oct = (deg >= 0) ? deg / L : -(((int16_t)L - 1 - deg) / L);
+  int16_t j   = deg - oct * (int16_t)L;
+  return base + oct * 12 + sc[j];
+}
+
+// TRNG: deterministic from the seed, so a saved patch replays the same hook.
+// A bounded random walk in scale degrees, anchored to the root (or the 5th)
+// on steps 1 and 9 so it always sounds like it belongs to the key.
+void ch2TrngGenerate(uint8_t seed) {
+  uint32_t r = 0x9E3779B9UL ^ ((uint32_t)(seed + 1) * 2654435761UL);
+  int8_t d = 0;
+  for (uint8_t i = 0; i < 16; i++) {
+    r = r * 1664525UL + 1013904223UL;
+    if ((i & 7) == 0) d = ((r >> 20) & 3) == 0 ? 4 : 0;
+    else              d = (int8_t)constrain((int)d + (int)((r >> 24) % 5) - 2, -2, 9);
+    ch2TrngDeg[i] = d;
+  }
+  ch2TrngReady = true;
+}
+
 // Nearest in-scale semitone to a target interval — so "3RD"/"5TH" (and the
 // ARP/WALK cycles built on them) are always consonant in the CURRENT scale:
 // major 3rd in MAJ, minor 3rd in MIN, the P4 blues gives you instead of a
-// 3rd, etc. Chromatic (scale 0) passes the target through exactly.
+// 3rd, etc. Chromatic now uses the pattern-inferred scale (see above).
 static int8_t ch2NearestScaleSemi(int8_t target) {
-  if (seq.scale == 0) return target;
-  const uint8_t* sc = SCALES[seq.scale];
-  uint8_t L = SCALE_LENS[seq.scale];
+  uint8_t sc[12]; uint8_t L = ch2EffScale(sc);
   int8_t best = 0; int bestD = 127;
   for (uint8_t k = 0; k < L; k++) {
     int d = abs((int)sc[k] - (int)target);
@@ -2220,75 +3028,13 @@ static int16_t ch2KbIntervalSemis(uint8_t idx) {
 // note, not a relative offset) — all handled directly in triggerCh2Pulse
 // before this is ever called.
 static int16_t ch2IntervalSemis() {
-  int8_t third = ch2NearestScaleSemi(4);
+  // Only PDL (mode 5) is key-relative now — see CH2_VS_PITCH. Pedal-point
+  // drone: mostly root with a periodic lift, root-root-5th-octave.
   int8_t fifth = ch2NearestScaleSemi(7);
-  switch (ch2PitchMode) {
-    default:
-    case 3: {                      // CHRD: chord-tone cycle. Extends the
-                                    // old fixed R-3-5-8 arp shape to five
-                                    // tones (adds a 7th and 9th) and stays
-                                    // quality-aware, since third/fifth/
-                                    // seventh all come from
-                                    // ch2NearestScaleSemi — a minor scale
-                                    // gives a minor-7th chord, major gives
-                                    // a major 7th, etc.
-      int8_t seventh = ch2NearestScaleSemi(11);
-      int8_t ninth   = third + 12;   // 9th = 3rd an octave up — cheap,
-                                      // stays consistent with whatever
-                                      // "3rd" the current scale gave us
-      const int8_t cyc[5] = {0, third, fifth, seventh, ninth};
-      int16_t s = cyc[ch2ArpPos % 5];
-      ch2ArpPos = (ch2ArpPos + 1) % 5;
-      return s;
-    }
-    case 5: {                      // PDL: pedal-point drone. Mostly root,
-                                    // with a periodic lift instead of a
-                                    // strict 2-note root/fifth alternation
-                                    // (that just ping-pongs between the
-                                    // same two notes forever). 4-step
-                                    // cycle: root-root-fifth-octave —
-                                    // classic acid-house "boom boom bah
-                                    // boom" drone shape.
-      const int8_t cyc[4] = {0, 0, fifth, 12};
-      int16_t s = cyc[ch2ArpPos & 3];
-      ch2ArpPos = (ch2ArpPos + 1) & 3;
-      return s;
-    }
-    case 6: {                      // ECH1: self-contained "echo" shape —
-                                    // each chord tone immediately followed
-                                    // by an octave-down repeat of itself,
-                                    // a call-and-answer delay feel built
-                                    // from a fixed cycle rather than any
-                                    // runtime note history. Structured
-                                    // exactly like CHRD/PDL above (same
-                                    // fixed-array-indexed-by-ch2ArpPos
-                                    // shape) so it works identically
-                                    // whether or not ch1/acid is even
-                                    // running — earlier versions followed
-                                    // ch1 or ch2's own trigger history,
-                                    // which meant ECH1 had nothing to
-                                    // echo (and read as silence or as
-                                    // whatever mode had no source either)
-                                    // the moment acid was stopped.
-      const int8_t cyc[6] = {0, -12, third, (int8_t)(third - 12), fifth, (int8_t)(fifth - 12)};
-      int16_t s = cyc[ch2ArpPos % 6];
-      ch2ArpPos = (ch2ArpPos + 1) % 6;
-      return s;
-    }
-    case 7: {                      // WALK: drunken scale-degree walk,
-                                    // now with gravity — occasionally
-                                    // forced back toward the root instead
-                                    // of purely random, so it actually
-                                    // resolves somewhere instead of
-                                    // wandering off and staying lost.
-      uint8_t L = SCALE_LENS[seq.scale];
-      int8_t maxDeg = (int8_t)(L * 2 - 1);     // two octaves of range
-      int8_t r = (int8_t)(random(3)) - 1;      // -1 / 0 / +1 base impulse
-      if (ch2WalkDeg > 0 && random(4) == 0) r = -1;  // gravity nudge
-      ch2WalkDeg = constrain((int8_t)(ch2WalkDeg + r), (int8_t)0, maxDeg);
-      return (int16_t)SCALES[seq.scale][ch2WalkDeg % L] + 12 * (ch2WalkDeg / L);
-    }
-  }
+  const int8_t cyc[4] = {0, 0, fifth, 12};
+  int16_t sm = cyc[ch2ArpPos & 3];
+  ch2ArpPos = (ch2ArpPos + 1) & 3;
+  return sm;
 }
 
 // Map a KBRD key (interval index 0..CH2_KB_KEYS-1, see ch2KbIntervalSemis)
@@ -2307,9 +3053,10 @@ static int16_t ch2IntervalSemis() {
 // equally, since it's an offset added at the end rather than something
 // baked into stored per-step data.
 static uint8_t ch2KeyDegreeToNote(uint8_t deg) {
-  int base = (int)seq.key + (int)seq.octave * 12 + (int)ch2Octave * 12;
+  // + seq.trans: KEY WALK transposes acid; recorded DRIFT notes must follow.
+  int base = (int)ch2Tonic() + (int)seq.octave * 12 + (int)ch2Octave * 12;
   int note = base + (int)ch2KbIntervalSemis(deg);
-  return (uint8_t)constrain(note, 0, 59);
+  return (uint8_t)ch2Fold((int16_t)note);
 }
 
 // Full reset for DRIFT (channel 2) — same "hold pads 1+2 for ~1s" gesture
@@ -2323,12 +3070,14 @@ void ch2DoReset() {
   ch2DetuneCents = 18;
   ch2Sound       = 0;
   ch2Amount      = 128;
-  ch2PitchMode   = 0;
+  ch2PitchMode   = 4;            // FOLW
   ch2DecaySel    = 4;
+  ch2EnvMLive    = 0;           // back to the default 400ms decay
+  ch2DcyDisplay  = 512;
+  ch2SyncDisplays();
   ch2EchoSel     = 0;
   ch2VerbSel     = 0;
-  ch2AutoRec = 0; ch2RecActive = 0;
-  for (uint8_t L=0;L<3;L++) for (uint8_t i=0;i<NUM_STEPS;i++) ch2AutoVal[L][i] = 0;
+  ch2AutoClear();
   ch2ApplyEcho();               // republish so a live echo tail doesn't linger stale
   funcMode   = false;
   ch2FuncSel = 255;
@@ -2493,95 +3242,91 @@ void ch2NotePlay(uint8_t idx) {
   }
 }
 
+// Staged DRIFT notes for the timing engine (ring; a slot is consumed well
+// before it can come round again — at most a few notes per step).
+#define CH2_TRIG_SLOTS 8
+struct Ch2Trig { uint32_t phaseInc, detune, lfsr; uint16_t ksDelay, envM; uint8_t click, noiseIdx, pluck; };
+Ch2Trig ch2TrigStage[CH2_TRIG_SLOTS];
+uint8_t ch2TrigW = 0;
+
 void triggerCh2Pulse() {
   int16_t idx2;
   if (ch2KbNoteOverride >= 0) {
     // Live NOTE press — exact note, bypasses PITCH mode entirely.
     idx2 = ch2KbNoteOverride;
   } else if (ch2EvoNoteAt(seq.cur) != CH2_STEP_NONE) {
-    // This step has a RECORDED note, OR is EVOLVE's forced extra step for
-    // the current excursion (see ch2EvoNoteAt) — either way it overrides
-    // PITCH mode. No shadow copy in v2: ch2EvoNoteAt reads ch2StepNote
-    // directly and only substitutes ch2EvoExtraNote for a step that's
-    // genuinely off in the real pattern, so a recorded note is always
-    // exactly what you recorded.
+    // This step has a RECORDED note (or, under EVOLVE ROTA, the rotated
+    // step's recorded note — see ch2EvoNoteAt). Overrides PITCH mode.
     idx2 = (int16_t)ch2KeyDegreeToNote((uint8_t)ch2EvoNoteAt(seq.cur));
-  } else if (ch2PitchMode == 0) {
-    // OFF: play the note that's actually THERE for this step — ch1's own
-    // assigned pitch for the CURRENT step (scaleNote(seq.cur), same
-    // formula the FOLLOW family falls back to before ch1's first note)
-    // — with none of FOLLOW's mirroring/inversion/interval logic on top.
-    // This is different from FOLW itself: FOLW tracks gLastCh1Note (the
-    // last note ch1 actually SOUNDED, held through ch1's silent steps),
-    // so it can lag behind or repeat while ch1 is quiet. OFF reads the
-    // step directly and moves with the pattern every time, whether or
-    // not ch1 fires on that particular step.
-    idx2 = (int16_t)constrain((int)scaleNote(seq.cur) + seq.trans, 0, 59)
-         + (int16_t)ch2Octave * 12;
-  } else if (ch2PitchMode == 1 || ch2PitchMode == 2 || ch2PitchMode == 4) {
-    // FOLLOW family (modes 1,2,4): mirror the note ch1 last actually
-    // PLAYED (captured in triggerNote(), so it tracks ratchets and
-    // transposed pitches). Holding through ch1's silent steps sustains
-    // the audible follow instead of jumping to a stored-but-silent pitch.
-    // Falls back to the current step's stored note only before the first
-    // ch1 note of the session.
-    //   1 INV  = follow, pitch-inverted around a rotating root/3rd/5th pivot
-    //   2 RNDH = follow + a random consonant interval per trigger
-    //   4 FOLW = plain mirror
+  } else if (ch2PitchMode == 5) {
+    // PDL — key-relative drone, deliberately in the LOW register (unison with
+    // acid's root), where a pedal belongs. ch2Tonic() includes seq.trans so
+    // it follows KEY WALK.
+    idx2 = ch2Tonic() + (int16_t)seq.octave * 12 + (int16_t)ch2Octave * 12
+         + ch2IntervalSemis();
+  } else {
+    // Everything else is FOLW-based: start from the note acid last actually
+    // SOUNDED (gLastCh1Note, captured in triggerNote so it includes ratchets
+    // and FX pitches), falling back to the pattern's own note when acid is
+    // stopped or hasn't played yet.
     int16_t src = (gLastCh1Note >= 0)
                 ? gLastCh1Note
-                : (int16_t)constrain((int)scaleNote(seq.cur) + seq.trans, 0, 59);
-    int16_t off = 0;
+                : (int16_t)constrain((int)scaleNote(seq.cur) + acidTrans(), 0, 59);
     switch (ch2PitchMode) {
-      case 1: {                                  // INV — mirror ch1
-                                                   // around a pivot that
-                                                   // rotates root/3rd/5th
-                                                   // each trigger (see the
-                                                   // header comment on
-                                                   // CH2_VS_PITCH for why
-                                                   // a fixed pivot wasn't
-                                                   // enough). Still a
-                                                   // plain chromatic
-                                                   // mirror, not scale-
-                                                   // snapped — cheap.
-        int8_t third3 = ch2NearestScaleSemi(4);
-        int8_t fifth3 = ch2NearestScaleSemi(7);
-        int8_t pivots[3] = {0, third3, fifth3};
-        int16_t pivotAbs = (int16_t)seq.key + (int16_t)seq.octave * 12
-                          + pivots[ch2ArpPos % 3];
-        ch2ArpPos = (ch2ArpPos + 1) % 3;
-        off = 2 * pivotAbs - 2 * src;
+      case 0:                                    // OCTF — octave bounce
+        idx2 = src + ((ch2ArpPos & 1) ? 12 : 0);
+        ch2ArpPos = (ch2ArpPos + 1) & 1;
         break;
-      }
-      case 2: {                                  // RNDH
-        static const int8_t RNDH_DEGS[4] = {4, 7, 9, 12};  // 3rd,5th,6th,oct
-        int8_t deg = RNDH_DEGS[random(4)];
-        off = (deg == 12) ? (int16_t)12 : (int16_t)ch2NearestScaleSemi(deg);
+      case 1: {                                  // CNTR — contrary motion
+        int16_t out;
+        if (ch2CntrSrc < 0) out = src;           // cycle start: unison
+        else {
+          int16_t dd = ch2DegreeOf(src) - ch2DegreeOf(ch2CntrSrc);
+          out = ch2DiatonicStep(ch2CntrOut, (int8_t)constrain(-dd, -14, 14));
+          while (out > src + 12) out -= 12;      // keep it within an octave of acid
+          while (out < src - 12) out += 12;
+        }
+        ch2CntrSrc = src; ch2CntrOut = out;
+        idx2 = out;
+      } break;
+      case 2:                                    // HARM — diatonic 3rd (6th on alternate bars)
+        idx2 = ch2DiatonicStep(src, ((ch2BarSteps >> 4) & 1) ? 5 : 2);
         break;
-      }
-      default: off = 0; break;                   // FOLW plain
+      case 3: {                                  // FARP — triad on acid's note
+        static const int8_t ARP[4] = {0, 2, 4, 7};   // root, 3rd, 5th, octave (degrees)
+        idx2 = ch2DiatonicStep(src, ARP[ch2ArpPos & 3]);
+        ch2ArpPos = (ch2ArpPos + 1) & 3;
+      } break;
+      case 6:                                    // CANN — acid two steps ago
+        idx2 = (gCanonPrev >= 0) ? gCanonPrev : src;
+        break;
+      case 7: {                                  // TRNG — locked random hook
+        if (!ch2TrngReady) ch2TrngGenerate(ch2TrngSeed);
+        // Same register as the follow modes (acid's octave), so swapping
+        // between FOLW and TRNG doesn't jump an octave.
+        int16_t base = ch2Tonic() + (int16_t)seq.octave * 12 + 12;
+        idx2 = ch2DegreeNote(ch2TrngDeg[seq.cur & 15], base);
+      } break;
+      default: idx2 = src; break;                // 4 FOLW
     }
-    idx2 = src + off + (int16_t)ch2Octave * 12;
-  } else {
-    // Modes 3, 5, 6, 7: key-relative CHRD/PDL/ECH1/WALK — self-contained,
-    // independent of ch1 (see ch2IntervalSemis). Unlike the FOLLOW family
-    // above, these work identically whether or not ch1/acid is even
-    // running.
-    idx2 = (int16_t)seq.key + (int16_t)seq.octave * 12 + (int16_t)ch2Octave * 12
-         + ch2IntervalSemis();
+    idx2 += (int16_t)ch2Octave * 12;
   }
-  // EVOLVE's octave overlay applies here, universally, same as HARM's
-  // offset once did — unlike v1's shadow-mutation (which only ever
-  // touched the recorded-note path above), ch2EvoOctOffset is a plain
-  // semitone add at the end, so it reaches FOLLOW-family and ARP/WALK too,
-  // not just recorded notes. Live transpose from a held KBRD key.
-  // Deliberately NOT applied to the ch2KbNoteOverride branch: that IS the
-  // note you're physically pressing, so shifting it too would double-count
-  // the same gesture and the audition wouldn't match the key you hit.
-  // Every other path — recorded step note, FOLLOW, arp/walk — is the
-  // running loop, and that's what should move.
-  if (ch2KbNoteOverride < 0) idx2 += ch2XposeSemis + (int16_t)ch2EvoOctOffset;
-  idx2 = constrain(idx2, (int16_t)0, (int16_t)59);
+  // EVOLVE pitch overlays (not for a live NOTE press — that's your hands).
+  if (ch2KbNoteOverride < 0) {
+    if (ch2EvoIsFillStep(seq.cur)) {
+      // FILL: scale run up from wherever DRIFT last was, one degree a step.
+      if (ch2EvoFillBase < 0)
+        ch2EvoFillBase = (ch2LastOutIdx >= 0) ? ch2LastOutIdx : idx2;
+      idx2 = ch2DiatonicStep(ch2EvoFillBase, (int8_t)(seq.cur - (seq.len - 4) + 1));
+    } else if (ch2EvoIs(CH2_EVO_ANSW)) {
+      idx2 = ch2DiatonicStep(idx2, ch2EvoDegShift);   // the answer phrase
+    }
+  }
+  // Live transpose from a held KBRD key. Not applied to a live NOTE press
+  // (that IS the note you pressed — shifting it would double-count).
+  if (ch2KbNoteOverride < 0) idx2 += ch2XposeSemis;
+  idx2 = ch2Fold(idx2);   // fold by octaves — clamping collapsed notes onto one pitch
+  ch2LastOutIdx = idx2;   // FILL climbs from here
 
   uint16_t f2 = noteFreq[idx2] / 2;
 
@@ -2592,8 +3337,12 @@ void triggerCh2Pulse() {
   // leave f2/ch2PhaseInc at true pitch; anything else would put osc 1
   // sharp of ch1 and osc 2 sharp of THAT.
 
-  ch2PhaseInc = (uint32_t)(((uint64_t)f2 << 32) / AUDIO_RATE);
-  ch2Phase    = 0;       // restart phase on trigger for a clean attack transient
+  // TIMING ENGINE: everything this note does to the audio state is STAGED
+  // below and applied by the rendering core on the exact sample it's due
+  // (ch2ApplyStaged), instead of being written into live state core 1 is
+  // rendering from. Same values, same order as before.
+  Ch2Trig& tg = ch2TrigStage[ch2TrigW];
+  tg.phaseInc = (uint32_t)(((uint64_t)f2 << 32) / AUDIO_RATE);
 
   // UNISN's second voice, computed as phase2 = ch2Phase * ratio each sample
   // (see bmFillDrumBuffer) rather than a separate accumulator — exact and
@@ -2602,38 +3351,45 @@ void triggerCh2Pulse() {
   // selected engine (see the pot read). For the other six engines RES
   // drives AMOUNT instead and ch2DetuneCents just holds its last value —
   // harmless, since only these two engines read the ratio.
-  ch2DetuneRatioQ16 = (uint32_t)(65536 + ((uint32_t)65536 * (uint32_t)ch2DetuneCents) / 1731);
+  tg.detune = (uint32_t)(65536 + ((uint32_t)65536 * (uint32_t)ch2DetuneCents) / 1731);
 
   // CLICK's noise-burst attack — length scales with ch2Amount so the DCY
   // pot controls "how much click" live. Zero for every other engine, so
   // this is a no-op there.
-  ch2ClickCount = (ch2Sound == 4) ? (uint8_t)(1 + ((uint32_t)ch2Amount * CH2_CLICK_LEN_MAX) / 255) : 0;
-  ch2NoiseIdx   = (uint8_t)(millis() & 0x3F);  // cheap re-seed so repeated hits don't sound identical
+  tg.click    = (ch2Sound == 4) ? (uint8_t)(1 + ((uint32_t)ch2Amount * CH2_CLICK_LEN_MAX) / 255) : 0;
+  tg.noiseIdx = (uint8_t)(millis() & 0x3F);  // cheap re-seed so repeated hits don't sound identical
 
   // SND2 engines' own state — reset unconditionally regardless of which
   // engine is selected, same as ch2ClickCount effectively is above; cheap,
   // and harmless for the 7 engines that don't read them.
-  ch2SubDivFlip = 0;                  // SUBDIV starts each note on the low half
-  ch2CrushCtr   = 0;                  // CRUSH recomputes immediately on a fresh trigger
+  // (SUBDIV flip, CRUSH counter: reset in ch2ApplyStaged)
   // ARPG: step starts at 2, NOT 0. The counter also starts at 0, so the very
   // first sample of a note takes the "advance" branch — from step 0 that
   // landed on step 1, i.e. every note began on the FIFTH instead of the root.
   // Starting at 2 means the first advance wraps to 0 and the note opens on
   // the root, which is what an arpeggio is supposed to do.
-  ch2ArpgPhase  = 0; ch2ArpgStep = 2; ch2ArpgCtr = 0;
-  ch2GongIdx    = 0xFFFF;             // GONG's independent index decay starts at full
-  ch2VowP1      = 0; ch2VowP2 = 0;    // VOWEL formants restart with the note
-  ch2GatePhase  = 0;                  // GATE opens each note un-chopped
+  // (ARPG / GONG / VOWEL / GATE resets: in ch2ApplyStaged)
   // NOIZ: re-seed per hit so repeated notes aren't bit-identical, but never
   // to 0 — an xorshift register seeded 0 is a fixed point and outputs
   // silence forever. OR in a constant so the millis() term can't zero it.
-  ch2NoiseLfsr  = (uint32_t)millis() | 0x9E3779B9UL;
-  ch2NoiseLp    = 0;                  // start the colour filter from silence
-  ch2NoisePhase = 0;                  // NOIZ clock starts fresh with the note
+  tg.lfsr = (uint32_t)millis() | 0x9E3779B9UL;   // (NOIZ filter + clock reset: in ch2ApplyStaged)
 
   ch2ApplyEcho();    // retune echo to the current tempo — see ch2ApplyEcho()
 
-  ch2Env  = 0xFFFF;  // full level on trigger; decays each sample in bmFillDrumBuffer()
+  // PLUK: string period for this note. Delay = fs/f minus the loop
+  // averager's half sample. Strings above 1.6kHz pluck an octave lower —
+  // a 6-8 sample loop can't hold pitch (Drift.ino case 10). Raised BEFORE
+  // ch2Env below so core 1 never renders the new note from the old string.
+  tg.pluck = 0;
+  if (ch2Sound == 10) {
+    uint32_t fk = f2 ? f2 : 1;
+    while (fk > 1600) fk >>= 1;
+    uint32_t dq = ((uint32_t)AUDIO_RATE * 256UL) / fk - 128;
+    tg.ksDelay = (uint16_t)constrain(dq, (uint32_t)512, (uint32_t)(254 * 256));
+    tg.pluck   = 1;
+  }
+
+  // (ch2Env = full level on trigger: in ch2ApplyStaged)
   // Decay time now comes from the CH2 FUNC DCY page (8 fixed presets,
   // 25ms..2s — reaching click and drone extremes the old 80-500ms pot
   // sweep never could). BEHAVIOR CHANGE, deliberate: ch2Amount (DCY pot)
@@ -2645,65 +3401,113 @@ void triggerCh2Pulse() {
   // ch2EnvMLive — no longer the DCY FUNC preset table. That FUNC slot is
   // freed (next feature). Fallback to the mid table entry if the pot
   // path hasn't run yet (first trigger at boot before any control pass).
-  ch2EnvM = ch2EnvMLive ? ch2EnvMLive : CH2_ENVM[4];
+  tg.envM = ch2EnvMLive ? ch2EnvMLive : CH2_ENVM[4];
 
+  aqPush(2 /*AEV_CH2*/, evNowT() + (gEvTValid ? gSynthSwingOffUs : 0), ch2TrigW, 0, 0);   // step notes swing, live NOTE presses don't
+  ch2TrigW = (uint8_t)((ch2TrigW + 1) & (CH2_TRIG_SLOTS - 1));
+}
+
+// Rendering core: apply a staged DRIFT note at its sample. Same writes, same
+// order as triggerCh2Pulse() used to make directly (PLUK's string period
+// before ch2Env, so the new note never renders from the old string).
+void __not_in_flash_func(ch2ApplyStaged)(uint8_t slot) {
+  const Ch2Trig& tg = ch2TrigStage[slot & (CH2_TRIG_SLOTS - 1)];
+  ch2PhaseInc       = tg.phaseInc;
+  ch2Phase          = 0;          // restart phase for a clean attack transient
+  ch2DetuneRatioQ16 = tg.detune;
+  ch2ClickCount     = tg.click;
+  ch2NoiseIdx       = tg.noiseIdx;
+  ch2SubDivFlip     = 0;          // SUBDIV starts each note on the low half
+  ch2CrushCtr       = 0;          // CRUSH recomputes immediately
+  ch2ArpgPhase = 0; ch2ArpgStep = 2; ch2ArpgCtr = 0;   // ARPG opens on the root (see note above)
+  ch2GongIdx        = 0xFFFF;     // GONG's independent index decay starts at full
+  ch2VowP1 = 0; ch2VowP2 = 0;     // VOWEL formants restart
+  ch2GatePhase      = 0;          // GATE opens un-chopped
+  ch2NoiseLfsr      = tg.lfsr;    // never 0 (OR'd constant)
+  ch2NoiseLp        = 0;
+  ch2NoisePhase     = 0;
+  if (tg.pluck) { ch2KsDelayQ8 = tg.ksDelay; ch2KsPluck = true; }
+  ch2Env            = 0xFFFF;     // full level
+  ch2EnvM           = tg.envM;
 }
 
 // =====================================================================
 // KEY WALK
 // =====================================================================
-void applyKeyWalk() {
-  kwEventCount++;
+// Called at every pattern start once armed, with the bar number since the
+// walk began. Sets kwOffset / kwRot / MUTA state for the coming pass.
+static void kwOnLoopStart(uint16_t bar) {
+  const bool    newBar = (bar != kwLastBar);
+  const uint8_t b4     = bar & 3;
+  kwLastBar = bar;
+  kwRot = 0; kwMutLive = false;
   switch (kwMode) {
-    case 1:  // 4TH
-      seq.trans = (kwEventCount % 2 == 1) ? (kwRoot + 5) % 12 : kwRoot;
+    case 1:  // BNCE
+      kwOffset = ((bar >> 1) & 1) ? 2 : 0;
       break;
-    case 2:  // OCTWAVE -- call & response: root(2 bars) -> +12 accented(2 bars) -> root glided(2 bars) -> repeat
-      {
-        uint8_t phase = kwEventCount % 3;
-        kwForceAccent = false;
-        kwForceGlide  = false;
-        if (phase == 1) {
-          // Octave hit — accent for emphasis
-          kwOctTrans   = 12;
-          kwForceAccent = true;
-        } else if (phase == 2) {
-          // Return to root — glide the comedown
-          kwOctTrans   = 0;
-          kwForceGlide = true;
-        } else {
-          kwOctTrans = 0;
+    case 2: { // PROG  i -> VI -> VII -> i (down a M3 / down a tone keeps the register put)
+      static const int8_t P[4] = {0, -4, -2, 0};
+      kwOffset = P[(bar >> 1) & 3];
+    } break;
+    case 3:  // TURN
+      kwOffset = (b4 == 3) ? 5 : 0;
+      break;
+    case 4: { // LIFT
+      int8_t o = (b4 == 3) ? 12 : 0;
+      if (o == 0 && kwOffset == 12) kwForceGlide = true;   // slide back down into bar 1
+      kwOffset = o;
+    } break;
+    case 5:  // ROTA
+      kwOffset = 0;
+      if (b4 == 3) kwRot = (seq.len >= 8) ? 4 : (seq.len / 2);
+      break;
+    case 6:  // MUTA
+      kwOffset = 0;
+      if (b4 == 3) break;                                   // bar 4: the original, untouched
+      if (newBar && b4 == 0) for (uint8_t i = 0; i < 16; i++) kwMut[i] = 0;   // fresh cycle
+      { // 1-2 nudges per pass, on steps that actually play
+        uint8_t actv[16], n = 0;
+        for (uint8_t i = 0; i < seq.len && i < 16; i++) if (seq.steps[i].active) actv[n++] = i;
+        uint8_t k = 1 + (uint8_t)random(2);
+        while (n && k--) {
+          uint8_t i = actv[random(n)];
+          if (random(4) == 0) kwMut[i] = (kwMut[i] == 12) ? 0 : 12;            // octave flip
+          else {
+            int v = (kwMut[i] == 12 ? 0 : kwMut[i]) + (random(2) ? 1 : -1);  // scale step
+            kwMut[i] = (int8_t)constrain(v, -2, 2);
+          }
         }
-        seq.trans = (int8_t)constrain((int)kwRoot + (int)kwOctTrans, -24, 24);
       }
+      kwMutLive = true;
       break;
-    case 3:  // 5TH
-      seq.trans = (kwEventCount % 2 == 1) ? (kwRoot + 7) % 12 : kwRoot;
+    case 7:  // RND
+      if ((bar >> 1) & 1) {
+        if (newBar && (bar & 1) == 0) {                      // entering an away-phase
+          static const int8_t D[4] = {5, -5, -2, 3};
+          kwRndDest = D[random(4)];
+        }
+        kwOffset = kwRndDest;
+      } else kwOffset = 0;
       break;
-    case 4:  // BOUNCE
-      seq.trans = (kwEventCount % 2 == 1) ? (kwRoot + 2) % 12 : kwRoot;
+    default:
+      kwOffset = 0;
       break;
-    case 5:  // MIN3RD
-      seq.trans = (kwEventCount % 2 == 1) ? (kwRoot + 3) % 12 : kwRoot;
-      break;
-    case 6:  // VAMP3 — root → 5th → 4th → repeat (6-bar cycle, 2 bars each)
-      { uint8_t phase = kwEventCount % 3;
-        if      (phase == 1) seq.trans = (kwRoot + 7) % 12;
-        else if (phase == 2) seq.trans = (kwRoot + 5) % 12;
-        else                 seq.trans = kwRoot;
-      }
-      break;
-    case 7:  // RANDOM
-      if (kwEventCount % 2 == 1) {
-        const uint8_t dests[5] = {2,5,7,10,3};
-        seq.trans = (kwRoot + dests[random(5)]) % 12;
-      } else {
-        seq.trans = kwRoot;
-      }
-      break;
-    default: break;
   }
   ui.dirty = true;
+}
+
+// Once per advanceStep, after seq.cur has moved to the step about to play.
+static void kwTick() {
+  const uint8_t start     = (rrMode == 3) ? (uint8_t)(seq.len - 1) : 0;   // REV starts at the end
+  const bool    loopStart = (seq.cur == start);
+  if (!kwArmed) {
+    if (!loopStart) return;            // wait for the riff's own beat 1
+    kwArmed = true; kwClock = 0;
+  }
+  if (loopStart) kwOnLoopStart(kwClock / 16);
+  // LIFT: accent the downbeats of the octave bar
+  if (kwMode == 4 && kwOffset == 12 && (kwClock & 3) == 0) kwForceAccent = true;
+  kwClock++;
 }
 
 // =====================================================================
@@ -2783,8 +3587,26 @@ uint8_t nextPatStep() {
   }
 }
 
+// Before the first pattern start after PLAY (gPassArmed false) we're in a
+// partial pass — treat it as bar 1.
+static bool acidCondPasses(uint8_t c) {
+  const uint16_t p = gPassArmed ? gPass : 0;
+  switch (c & 3) {
+    case 1:  return (p & 3) != 3;   // NOT4
+    case 2:  return (p & 1) == 1;   // 1:2 — the 2nd of every pair
+    case 3:  return (p & 3) == 3;   // 4:4 — bar 4 only
+    default: return true;           // ALL
+  }
+}
+
 void advanceStep() {
+  uint8_t prevCur = seq.cur;
   seq.cur = nextPatStep();
+  // CANN history — see gCanonPrev. gLastCh1Note here = what acid had sounded
+  // by the end of the previous step.
+  gCanonPrev = gCanonCur;
+  gCanonCur  = (gLastCh1Note >= 0) ? gLastCh1Note
+             : (int16_t)constrain((int)scaleNote(prevCur) + acidTrans(), 0, 59);
   // Drum triggers always fire when the clock ticks — bmTriggerStep() gates
   // internally on bmPlaying so silent when drums are stopped.
   bmTriggerStep(seq.cur);
@@ -2800,9 +3622,14 @@ void advanceStep() {
   // per-step refresh; a live key press already sets valDirty itself.
   // REC page: refresh while armed (banner tracks arm state + lit lanes) and
   // during its clear-flash. Cheap single-banner redraw, not the tile loop.
-  if (ch2EditMode && funcMode && ch2FuncSel == 7 &&
-      (ch2Recording || (gCh2RecClrFlashMs && (millis() - gCh2RecClrFlashMs) < 800))) {
-    ui.valDirty = true;
+  // Only when what the banner SHOWS changes — it used to repaint every step
+  // while recording, which is pointless SPI work on the audio core.
+  if (ch2EditMode && funcMode && ch2FuncSel == 7) {
+    static uint16_t lastSig = 0xFFFF;
+    const bool clr = gCh2RecClrFlashMs && (millis() - gCh2RecClrFlashMs) < 700;
+    const uint16_t sig = (uint16_t)((ch2Recording ? 1 : 0) | (clr ? 2 : 0) | ((ch2AutoRec & 7) << 2) |
+                                    ((ch2RecActive & 7) << 5) | ((uint16_t)ch2AutoBars << 8));
+    if (sig != lastSig) { lastSig = sig; ui.valDirty = true; }
   }
   // REC automation — replay whatever was recorded onto THIS step, before
   // the normal ch2 hit, regardless of which function page happens to be
@@ -2830,9 +3657,19 @@ void advanceStep() {
     // pattern cycle, so CHRD/PDL/INV/ECH1 repeat identically bar to bar
     // instead of drifting with the hit count (they all reuse ch2ArpPos —
     // CHRD/PDL/ECH1 as a cycle position, INV as its pivot-rotation index).
-    if (seq.cur == 0) ch2ArpPos = ch2ArpPhase;
+    if (seq.cur == 0) {
+      ch2ArpPos = ch2ArpPhase; ch2CntrSrc = -1;   // pitch modes repeat per loop
+      ch2AutoBar = (ch2AutoBar == 0xFF) ? 0 : (uint8_t)((ch2AutoBar + 1) % ch2AutoBars);  // REC bar
+    }
+    ch2TakeStep();                     // REC: capture this step / end or extend a take
     ch2AutoPlayback();                 // apply recorded pot motion for this step
-    if (ch2EvoStepOn(seq.cur)) triggerCh2Pulse();
+    ch2ThrowTick();                    // EVOLVE THRW: count down / drain the echo throw
+    if (ch2EvoIs(CH2_EVO_SWEL)) ch2SwelStep();   // before the hit, so it hears this step's value
+    if (ch2EvoStepOn(seq.cur)) {
+      triggerCh2Pulse();
+      if (ch2EvoIsLastHit(seq.cur)) ch2ThrowStart();
+    }
+    ch2BarSteps++;
 
     // EVOLVE SCHEDULER — once the current segment (root or excursion) has
     // run its assigned number of bars (in real 16-step bars, same fixed
@@ -2904,49 +3741,91 @@ void advanceStep() {
     }
   }
 
-  if (kwMode > 0) {
-    kwStepCount++;
-    if (kwStepCount >= 32) {
-      kwStepCount = 0;
-      applyKeyWalk();
-    }
+  {  // pattern-pass counter for bar conditions (same start rule as the walk)
+    const uint8_t start = (rrMode == 3) ? (uint8_t)(seq.len - 1) : 0;
+    if (seq.cur == start) {
+      if (gPassArmed) gPass++;
+      else { gPassArmed = true; gPass = gPassPartial ? 1 : 0; }   // a partial first pass counts as bar 1
+    } else if (!gPassArmed) gPassPartial = true;
   }
+  kyStepHook();     // KEYS looper + ARP (Keys.ino) — runs on every screen
+  if (kwMode > 0) kwTick();
 
   // Acid note logic only fires when acid is independently playing.
   // seq.running means the shared clock is ticking (either acid or drums
   // active); acidPlaying means acid should actually produce notes.
-  if (!acidPlaying) return;
+  if (!acidPlaying) { gSlideOut = false; gSlideHold = false; gAcidStepOn = false; return; }
 
-  Step& s = seq.steps[seq.cur];
+  // ROTA plays the riff from a rotated start; everything below reads `ps`.
+  const uint8_t ps = (kwRot && seq.len) ? (uint8_t)((seq.cur + kwRot) % seq.len) : seq.cur;
+  Step& s = seq.steps[ps];
   gEffect     = s.effect;
   gLastStepMs = millis();
 
-  uint8_t baseNote = constrain((int)scaleNote(seq.cur) + seq.trans, 0, 59);
+  int bn = (int)scaleNote(ps) + acidTrans();
+  if (kwMutLive && kwMut[ps]) {        // MUTA: octave flip or scale-step nudge
+    if (kwMut[ps] == 12) { if (bn + 12 <= 59) bn += 12; }
+    else bn = ch2DiatonicStep((int16_t)bn, kwMut[ps]);
+  }
+  uint8_t baseNote = constrain(bn, 0, 59);
   if (s.effect == 1) baseNote = constrain((int)baseNote + 12, 0, 59);  // Oct Up
   // effect 3 = Stutter: handled in updateControl sub-step block, no pitch change here
 
   uint8_t ni = baseNote;
   if (s.effect == 4) {
     // Maj Step — deterministic chord tone per step position, major arpeggio {0,4,7,12}
-    ni = constrain((int)baseNote + arpeggio[0][seq.cur % 4], 0, 59);
+    ni = constrain((int)baseNote + arpeggio[0][ps % 4], 0, 59);
   } else if (s.effect == 5) {
     // Min Step — deterministic chord tone per step position, minor arpeggio {0,3,7,12}
-    ni = constrain((int)baseNote + arpeggio[1][seq.cur % 4], 0, 59);
+    ni = constrain((int)baseNote + arpeggio[1][ps % 4], 0, 59);
   } else if (s.effect == 6) {
     // Dom7 Step — deterministic chord tone, dominant 7th arpeggio {0,4,7,11}
-    ni = constrain((int)baseNote + arpeggio[2][seq.cur % 4], 0, 59);
+    ni = constrain((int)baseNote + arpeggio[2][ps % 4], 0, 59);
   } else if (s.effect == 7) {
     // Dim Step — deterministic chord tone, diminished arpeggio {0,3,6,9}
-    ni = constrain((int)baseNote + arpeggio[3][seq.cur % 4], 0, 59);
+    ni = constrain((int)baseNote + arpeggio[3][ps % 4], 0, 59);
   } else {
     seq.arpPos = 0;
   }
 
-  if (s.active) {
-    bool acc = s.accent || kwForceAccent;
-    bool gl  = s.glide  || kwForceGlide;
-    triggerNote(ni, acc, gl);
-  } else gVolSub = 500;
+  // Bar condition: a step whose condition fails is a rest this pass — and
+  // any slide waiting to land on it just ends.
+  bool plays = s.active && acidCondPasses(s.cond);
+  gAcidStepOn = plays;
+  gStepNote   = ni;
+  if (gAcidTrigCnt) { gAcidTrigCnt = 0; acidApplyTrig(); }   // a late swung note never overlaps the next step
+  // acid's own step timing (FX measure from here): swung 16ths start later and
+  // are shorter; the 16th before a swung one is longer.
+  const uint32_t swOff = gSynthSwingOffUs;
+  gAcidStepUs    = gStepTimeUs + swOff;
+  gAcidStepLenUs = swOff ? seq.interval - swOff : seq.interval + gSynthSwingAmtUs;
+  if (swOff) {
+    // SWUNG: prepare now, apply from updateAudio() after an exact sample count.
+    if (plays) {
+      bool acc     = s.accent || kwForceAccent;
+      bool slideIn = gSlideOut || kwForceGlide;
+      acidPrepTrig(ni, acc, slideIn, gSlideOut ? gSlideOutLen : 0, s.glide);
+      gSlideOut    = s.glide;
+      gSlideOutLen = s.slideLen;
+    } else {
+      gAcidTrig.kind = 2;
+      gSlideOut = false;
+    }
+    uint32_t n = (uint32_t)(((uint64_t)swOff * AUDIO_RATE) / 1000000UL);
+    gAcidTrigCnt = (uint16_t)(n ? (n > 65535 ? 65535 : n) : 1);
+  } else {
+  if (plays) {
+    bool acc     = s.accent || kwForceAccent;
+    bool slideIn = gSlideOut || kwForceGlide;
+    triggerNote(ni, acc, slideIn, gSlideOut ? gSlideOutLen : 0);
+    gSlideOut    = s.glide;
+    gSlideOutLen = s.slideLen;
+  } else {
+    gVolSub   = 500;
+    gSlideOut = false;
+  }
+  gSlideHold = gSlideOut;   // hold the gate through a slide-out step
+  }
   kwForceAccent = false;
   kwForceGlide  = false;
 
@@ -2963,65 +3842,74 @@ void doPadPress(uint8_t p) {
 
 void doPadRelease(uint8_t p) {
   if (p < NUM_STEPS) {
-    if (!pNoteEdit[p] && !pLong[p]) {
+    if (!pNoteEdit[p] && !pStepEdit[p] && !pLong[p]) {
       seq.steps[p].active = !seq.steps[p].active;
       ui.editStep = p; ui.dirty = true; ui.editDirty = true;
-      // Note: pCycle[p] is intentionally left untouched here. A short press
-      // only resets it when it was already 0 (no-op), so a mistimed short
-      // press in the middle of an accent/glide long-press sequence (just
-      // under the LG threshold) can't silently wipe cycle progress.
+    } else if (pHoldArmed[p] && !pNoteEdit[p] && !pStepEdit[p]) {
+      // Held past LG and no pot touched → accent. Fires on RELEASE (not at
+      // the threshold) so a hold that turns into a RES/DCY edit after the
+      // threshold doesn't also flip accent behind your back.
+      doPadLong(p);
+    } else if (pStepEdit[p] || pNoteEdit[p]) {
+      ui.editStep = p; ui.dirty = true; ui.editDirty = true;   // drop the edit overlay
     }
   }
   pNoteEdit[p] = false; pLastPotStep[p] = 255;
+  if (p < 16) { pStepEdit[p] = 0; pHoldArmed[p] = false; }
 }
 
 void doPadLong(uint8_t p) {
   if (p >= NUM_STEPS) return;
   Step& s = seq.steps[p];
   ui.editStep = p;
-  // Long-press alternates between accent and glide only. FX assignment
-  // is exclusively done via the FUNC+FX sub-mode (doFXAssign) — never
-  // reachable from a plain long-press on a step pad.
-  if (pCycle[p] % 2 == 0) s.accent = !s.accent;
-  else                    s.glide  = !s.glide;
-  pCycle[p]++;
+  // Hold-and-release = accent, every time. Slide and bar condition have their own
+  // hold+pot gestures (RES / DCY) — no hidden alternating cycle any more.
+  s.accent = !s.accent;
   ui.dirty = true; ui.editDirty = true;
 }
 
 // =====================================================================
 // PATCH SAVE / LOAD
 // =====================================================================
-void savePatch(uint8_t slot) {
-  if (slot >= NUM_SLOTS) return;
-  Patch p;
+// Fill / apply split out so the LIVE session block (power-on restore) can use
+// exactly the slot format. savePatch()/loadPatch() behave as before.
+void patchFill(Patch& p) {
+  memset(&p, 0, sizeof p);
   p.valid = PATCH_VALID;
   for (uint8_t i = 0; i < NUM_STEPS; i++) {
     p.note[i]   = seq.steps[i].note;
+    // bit0 active  bit1 accent  bit2 slide-out  bits3-4 slide length
+    // bits5-6 bar condition  bit7 = v6 format (slide-OUT semantics). Pre-v6
+    // saves have bit7 clear and are converted on load.
     p.flags[i]  = (seq.steps[i].active ? 1 : 0)
                 | (seq.steps[i].accent ? 2 : 0)
-                | (seq.steps[i].glide  ? 4 : 0);
+                | (seq.steps[i].glide  ? 4 : 0)
+                | ((seq.steps[i].slideLen & 3) << 3)
+                | ((seq.steps[i].cond   & 3) << 5)
+                | 0x80;
     p.effect[i] = seq.steps[i].effect;
   }
   p.key    = seq.key;    p.scale   = seq.scale;
   p.sound  = seq.sound;  p.octave  = seq.octave;
   p.len    = seq.len;    p.trans   = seq.trans;
   p.algo   = seq.algo;   p.tempo   = seq.tempo;
-  p.kwMode = kwMode;
+  p.kwMode = kwMode | 0x80;   // 0x80 = walk v2 numbering (see KEY WALK)
   p.rrMode = rrMode | (acidPlaying ? PATCH_PLAYING_BIT : 0);
+}
+
+void savePatch(uint8_t slot) {
+  if (slot >= NUM_SLOTS) return;
+  Patch p;
+  patchFill(p);
   EEPROM.put(SLOT_ADDR(slot), p);
   // Acid save writes the acid slot ONLY. Drum patterns live in their own
   // EEPROM region and are saved exclusively from drum mode. Acid and drum
   // slots are fully independent even when they share a slot number.
-  saveCommit        = true;
+  saveCommit = true; gSaveReqMs = millis();
   slotHasData[slot] = true;
 }
 
-void loadPatch(uint8_t slot) {
-  if (slot >= NUM_SLOTS || !slotHasData[slot]) return;
-  Patch p;
-  EEPROM.get(SLOT_ADDR(slot), p);
-  if (p.valid != PATCH_VALID) return;
-
+void patchApply(const Patch& p) {
   // Reset key to C on load — patches store absolute notes, rootNote = origNote at key=C
   // Key can be changed after loading via FUNC→KEY
   seq.key = 0;
@@ -3031,15 +3919,41 @@ void loadPatch(uint8_t slot) {
     seq.origNote[i]     = p.note[i];   // working copy
     seq.steps[i].active = p.flags[i] & 1;
     seq.steps[i].accent = p.flags[i] & 2;
-    seq.steps[i].glide  = p.flags[i] & 4;
     seq.steps[i].effect = p.effect[i];
+  }
+  if (p.flags[0] & 0x80) {           // v6 save: slide-out + length + condition
+    for (uint8_t i = 0; i < NUM_STEPS; i++) {
+      seq.steps[i].glide    = p.flags[i] & 4;
+      seq.steps[i].slideLen = (p.flags[i] >> 3) & 3;
+      seq.steps[i].cond   = (p.flags[i] >> 5) & 3;
+    }
+  } else {                           // pre-v6: glide-INTO flags, no extras
+    uint8_t slideIn[NUM_STEPS];
+    for (uint8_t i = 0; i < NUM_STEPS; i++) {
+      slideIn[i] = (p.flags[i] & 4) ? 1 : 0;
+      seq.steps[i].glide = false; seq.steps[i].slideLen = 0; seq.steps[i].cond = 0;
+    }
+    presetSlidesToSlideOut(slideIn, p.len);
   }
   seq.key      = p.key;    seq.scale    = p.scale;
   seq.sound    = p.sound;  seq.octave   = p.octave;
   seq.len      = p.len;    seq.trans    = p.trans;
   seq.algo     = p.algo;   seq.tempo    = p.tempo;
   seq.interval = bpm2us(seq.tempo);
-  kwMode       = p.kwMode;
+  // Saved notes are the WORKING notes (already shifted to p.key). rootNote
+  // must be the key=C equivalent, or the next KEY change shifts them a
+  // second time (saved in D, loaded, switched to E -> two semitones out).
+  // Same shortest-path delta FUNC_KEY and the note editor use.
+  {
+    int keyDelta = (int)(seq.key % 12); if (keyDelta > 6) keyDelta -= 12;
+    for (uint8_t i = 0; i < NUM_STEPS; i++)
+      seq.rootNote[i] = (uint8_t)constrain((int)p.note[i] - keyDelta, 0, 59);
+  }
+  if (p.kwMode & 0x80) kwMode = p.kwMode & 7;
+  else {                                    // v1 numbering -> nearest v2 mode
+    static const uint8_t KW_V1_TO_V2[8] = {0, 3, 4, 2, 1, 2, 2, 7};
+    kwMode = KW_V1_TO_V2[p.kwMode & 7];
+  }
   rrMode       = constrain((uint8_t)(p.rrMode & 0x07), (uint8_t)0, (uint8_t)7);
   // Note: p.rrMode's top bit (PATCH_PLAYING_BIT) carries whether acid was
   // playing when this was saved. Deliberately NOT applied here — loadPatch()
@@ -3047,16 +3961,23 @@ void loadPatch(uint8_t slot) {
   // where forcing acidPlaying would be wrong. Only loadAllFromSlot() (the
   // actual user-facing slot-load gesture) applies it — see patchWasPlaying().
   rrPingFwd    = true;  // reset ping-pong direction so playback starts forward
-  kwStepCount  = 0; kwEventCount = 0; kwRoot = seq.trans; kwOctTrans = 0; kwForceAccent = false; kwForceGlide = false;
+  kwResync();
 
   noInterrupts();
   gSound     = seq.sound;
-  filtA = filtB = 0; filtA2 = filtB2 = 0; HA1 = HB1 = HA2 = HB2 = 0;
-  gEnvCutoff = 0;
-  gEnvRes    = 0;
+  gAcidFiltReset = true;   // filter memory cleared at the next note start (no mid-note click)
   interrupts();
 
   snapCacheDirty = true;
+  ui.dirty=true; ui.fullDirty=true; ui.infoDirty=true;
+}
+
+void loadPatch(uint8_t slot) {
+  if (slot >= NUM_SLOTS || !slotHasData[slot]) return;
+  Patch p;
+  EEPROM.get(SLOT_ADDR(slot), p);
+  if (p.valid != PATCH_VALID) return;
+  patchApply(p);
   lastLoadedSlot = (int8_t)slot;
   // Acid load restores the acid slot ONLY. Drum patterns are loaded
   // exclusively from drum mode — loading an acid slot never activates a
@@ -3085,6 +4006,7 @@ void checkSlots() {
     ch2SlotHasData[s] = (cv == CH2_SLOT_VALID);
   }
   bmCheckSlots();
+  kyCheckSlots();
 }
 
 // =====================================================================
@@ -3104,8 +4026,8 @@ void saveCh2Patch(uint8_t slot) {
   c.detuneCents = ch2DetuneCents;
   c.sound       = ch2Sound;
   c.amount      = ch2Amount;
-  c.pitchMode   = ch2PitchMode;
-  c.decaySel    = ch2DecaySel;
+  c.pitchMode   = (uint8_t)(ch2PitchMode | (ch2TrngSeed << 3));   // bits 3-7 = TRNG seed
+  c.decaySel    = ch2PackDecay();   // live DCY pot value, see ch2PackDecay()
   c.steps       = 0;
   for (uint8_t i = 0; i < NUM_STEPS; i++) if (ch2Steps[i]) c.steps |= (uint16_t)1 << i;
   c.echoSel = ch2EchoSel;
@@ -3115,8 +4037,9 @@ void saveCh2Patch(uint8_t slot) {
   for (uint8_t i = 0; i < NUM_STEPS; i++) c.stepNote[i] = ch2StepNote[i];
   c.playing = driftPlaying ? 1 : 0;
   EEPROM.put(CH2_SLOT_ADDR(slot), c);
+  { Ch2AutoX x; ch2AutoXFill(x); EEPROM.put(CH2AUTOX_ADDR(slot + 1), x); }   // full 4-bar REC
   ch2SlotHasData[slot] = true;
-  saveCommit = true;
+  saveCommit = true; gSaveReqMs = millis();
 }
 
 // Was DRIFT playing when this slot was saved? Used only by loadAllFromSlot()
@@ -3142,17 +4065,21 @@ void loadCh2Patch(uint8_t slot) {
   ch2Sound       = (c.sound >= CH2_NUM_SOUNDS) ? 0 : c.sound;
   ch2Amount      = c.amount;
   ch2PitchMode   = c.pitchMode & 7;
+  ch2TrngSeed    = c.pitchMode >> 3;  ch2TrngGenerate(ch2TrngSeed);
   ch2DecaySel    = c.decaySel  & 7;
+  ch2UnpackDecay(c.decaySel);   // restores live decay if this save carries it
   ch2EchoSel     = c.echoSel   & 7;
   ch2VerbSel     = c.verbSel   & 7;
   ch2ApplyVerb();
   ch2ApplyEcho();
   ch2AutoRec = c.autoRec;
   for (uint8_t L=0;L<3;L++) for (uint8_t i=0;i<NUM_STEPS;i++) ch2AutoVal[L][i] = c.autoVal[L][i];
+  ch2AutoXLoad(slot + 1);       // full 4-bar REC if this save has it (else the 16 steps above = 1 bar)
   for (uint8_t i = 0; i < NUM_STEPS; i++) {
     ch2Steps[i]    = (c.steps >> i) & 1;
     ch2StepNote[i] = c.stepNote[i];
   }
+  ch2SyncDisplays();      // bars show the LOADED sound, not the previous one
   ch2EvoResetCadence();   // loading a patch replaces the pattern out from
                            // under EVOLVE — always reset, not just when
                            // it's on, so a stale extra-step from the
@@ -3175,13 +4102,16 @@ void saveAllToSlot(uint8_t slot) {
   savePatch(slot);      // acid pattern + sound
   saveCh2Patch(slot);   // DRIFT pattern + settings
   bmSavePatch(slot);    // drum beat + kit (BeatMachine2.ino)
-  saveCommit = true;    // actual flash write deferred to core1 (loop1)
+  kySavePatch(slot);    // KEYS sound + settings + loop (Keys.ino)
+  saveCommit = true; gSaveReqMs = millis();    // flash write deferred to loop1(), only once stopped
+  gSlotPendingMask |= (uint8_t)(1 << slot);   // orange dot until it reaches flash
 }
 
 void loadAllFromSlot(uint8_t slot) {
   if (slotHasData[slot])    loadPatch(slot);
   if (ch2SlotHasData[slot]) loadCh2Patch(slot);
   if (bmSlotHasData[slot])  bmLoadPatch(slot);
+  if (kySlotHasData[slot])  kyLoadPatch(slot);   // before the clock decision below
 
   // Force each engine's play/stop state to exactly what it was when this
   // slot was saved — a saved-stopped engine goes silent even if it's
@@ -3196,9 +4126,9 @@ void loadAllFromSlot(uint8_t slot) {
   // Shared clock: wanted if ANY of the three ends up playing. Only reset
   // phase/position when actually starting it from fully stopped — mirrors
   // the exact reset done by the acid/DRIFT/drum START handlers elsewhere.
-  bool clockWanted = wantAcid || wantDrift || wantDrums;
+  bool clockWanted = wantAcid || wantDrift || wantDrums || kyLoopWantsClock();
   if (clockWanted && !seq.running) {
-    seq.running = true;
+    seq.running = true; ch2AutoResync(); kwResync(); gPassArmed = false; gPassPartial = false; kyLoopResync(); gStepIdx = 0;
     seq.cur = seq.len - 1;
     seq.lastUs = micros();
     syncPulse = 0;
@@ -3223,7 +4153,7 @@ void loadAllFromSlot(uint8_t slot) {
 // gesture handlers to decide "load" vs "empty slot" on a short tap.
 bool comboSlotHasData(uint8_t slot) {
   if (slot >= NUM_SLOTS) return false;
-  return slotHasData[slot] || ch2SlotHasData[slot] || bmSlotHasData[slot];
+  return slotHasData[slot] || ch2SlotHasData[slot] || bmSlotHasData[slot] || kySlotHasData[slot];
 }
 
 // =====================================================================
@@ -3231,19 +4161,37 @@ bool comboSlotHasData(uint8_t slot) {
 // pattern saves/loads and power cycles. Replaces the old accent-settings
 // persistence (accent is now fixed, see ACCENT_*_FIXED above).
 // =====================================================================
-void saveMixSettings() {
-  MixSettings m;
+void mixFill(MixSettings& m) {
+  memset(&m, 0, sizeof m);
   m.valid      = MIX_VALID;
   m.acidLevel  = mixAcidLevel;
   m.driftLevel = mixDriftLevel;
   m.drumLevel  = mixDrumLevel;
+}
+void mixApply(const MixSettings& m) {
+  if (m.valid != MIX_VALID) return;
+  mixAcidLevel = m.acidLevel; mixDriftLevel = m.driftLevel; mixDrumLevel = m.drumLevel;
+  recomputeMixGains();
+}
+void saveMixSettings() {
+  MixSettings m;
+  mixFill(m);
   EEPROM.put(MIX_ADDR, m);
-  saveCommit = true;
+  saveCommit = true; gSaveReqMs = millis();
 }
 
 void loadMixSettings() {
   MixSettings m;
   EEPROM.get(MIX_ADDR, m);
+  if (m.valid == MIX_VALID_C8) {
+    // Old layout: acid unity at 170 with a (broken) boost above it. Below
+    // 170 the square-law gain depends only on level/unity, so rescaling to
+    // the new unity keeps the exact same gain; at/above 170 it was never
+    // louder than unity (see MIX_UNITY_ACID), so it becomes full = unity.
+    m.acidLevel = (m.acidLevel >= MIX_UNITY) ? 255
+                : (uint8_t)(((uint16_t)m.acidLevel * 255U + MIX_UNITY / 2) / MIX_UNITY);
+    m.valid = MIX_VALID;
+  }
   if (m.valid != MIX_VALID) return;  // no saved settings — keep defaults (unity)
   mixAcidLevel  = m.acidLevel;
   mixDriftLevel = m.driftLevel;
@@ -3251,29 +4199,169 @@ void loadMixSettings() {
   recomputeMixGains();
 }
 
-void saveFilterSettings() {
-  FilterSettings f;
+void filterFill(FilterSettings& f) {
+  memset(&f, 0, sizeof f);
   f.valid    = FILTER_VALID;
   f.envCut   = gEnvCutNorm;
   f.decayDiv = gEnvDecayDiv;
   f.cutMax   = gHpCutMax;
+  f.envMode  = gAcidEnvClean ? ACID_ENV_CLEAN_TAG : ACID_ENV_CLASSIC_TAG;
+  f.synthSwing = (uint8_t)(0xD0 | (gSynthSwing % 3));
+  f.modeBits   = (uint8_t)(0xE0 | (gAcidDriveOn ? 1 : 0) | (gAccSweepOn ? 0 : 2) | ((gAccentLvl % 3) << 2));
+}
+void saveFilterSettings() {
+  FilterSettings f;
+  filterFill(f);
   EEPROM.put(FILTER_ADDR, f);
-  saveCommit = true;
+  saveCommit = true; gSaveReqMs = millis();
 }
 
+// =====================================================================
+// SESSION — drum + KEYS settings remembered across power cycles
+// =====================================================================
+// MIX, the filter page (incl. CLEAN/CLASSIC) and DRIFT already have their own
+// global blocks. The drum FUNC values + per-drum kit edits and the KEYS sound
+// settings used to live ONLY inside the 4 save slots, so a power cycle put
+// them back to defaults. This block holds "how you left them": it's refreshed
+// in the EEPROM RAM copy once the values have been unchanged for 2 s (so a
+// pot being turned, or a jittery one, doesn't churn it), and reaches flash
+// with every other save — once all transports have been stopped COMMIT_IDLE_MS
+// (a flash write freezes both cores, so never while playing). Loading a slot
+// changes these values too, so the slot's settings become the remembered ones.
+// SUPERSEDED (Dec 2026) by the LIVE block below, which holds the whole session.
+// This block is only read once, as a fallback, on the first boot after that update.
+#define SESSION_ADDR   2688
+#define SESSION_VALID  0x5E
+#define SESSION_BM_N   40
+#define SESSION_KY_N   16
+struct SessionBlock { uint8_t valid, ver; uint8_t bm[SESSION_BM_N]; uint8_t ky[SESSION_KY_N]; };
+static_assert(SESSION_ADDR >= 2112 + 4 * 140, "SESSION overlaps the KEYS slots");
+static_assert(SESSION_ADDR + sizeof(SessionBlock) <= EEPROM_SIZE, "SESSION overruns EEPROM_SIZE");
+extern void bmSessionGet(uint8_t* b); extern void bmSessionSet(const uint8_t* b);
+extern void kySessionGet(uint8_t* b); extern void kySessionSet(const uint8_t* b);
+static SessionBlock sessLast;          // (legacy — read once as a fallback, see sessionLoad)
+static void sessionBuild(SessionBlock& s) {
+  memset(&s, 0, sizeof s);
+  s.valid = SESSION_VALID; s.ver = 1;
+  bmSessionGet(s.bm); kySessionGet(s.ky);
+}
+// ─── LIVE SESSION (Dec 2026) ───────────────────────────────────────────
+// The WHOLE session comes back at power-on: acid pattern + sound + tempo +
+// WALK/PAT>, drum beat + kit + FUNC values, KEYS sound + loop, MIX levels and
+// the filter/MODE settings — in the same formats the 4 save slots use. DRIFT
+// has its own current-state blocks (CH2X / CH2AUTOX 0 / CH2HI), now refreshed
+// every second from updateControl() instead of only on leaving the DRIFT
+// screen. Same rules as before: refreshed in the EEPROM RAM copy once the
+// session has been unchanged for 2 s, reaching flash only when everything has
+// been stopped COMMIT_IDLE_MS. Play states are NOT kept (they'd cost a flash
+// write per stop): power-on comes back stopped, ready to play.
+// Hold pads 1+2 for 1 s on ACID / DRIFT / DRUMS = reset all (fullSessionReset).
+#define LIVE_ADDR   3784
+#define LIVE_VALID  0x1E
+#define LIVE_BM_N   40
+#define LIVE_KY_N   140
+struct LiveBlock {
+  uint8_t valid, ver;
+  Patch acid;
+  MixSettings mix;
+  FilterSettings filt;
+  uint8_t bm[LIVE_BM_N];
+  uint8_t ky[LIVE_KY_N];
+};
+static_assert(LIVE_ADDR + sizeof(LiveBlock) <= EEPROM_SIZE, "LIVE overruns EEPROM_SIZE");
+static_assert(EEPROM_SIZE <= 4096, "RP2040 EEPROM emulation is one 4 KB sector");
+extern void bmLiveGet(uint8_t* b); extern void bmLiveSet(const uint8_t* b);
+extern void kyLiveGet(uint8_t* b); extern void kyLiveSet(const uint8_t* b);
+extern float bmStoredTempo;
+void filterApply(const FilterSettings& f);   // defined with loadFilterSettings() below
+static LiveBlock liveLast;             // what's in the EEPROM RAM copy now
+volatile bool liveForceSave = false;   // set by fullSessionReset(): write now, don't wait 2 s
+volatile bool gLivePending  = false;   // a change is settling (not yet in the EEPROM RAM copy) — SAVED dot
+static void liveBuild(LiveBlock& L) {
+  memset(&L, 0, sizeof L);
+  L.valid = LIVE_VALID; L.ver = 1;
+  patchFill(L.acid);
+  L.acid.rrMode &= (uint8_t)~PATCH_PLAYING_BIT;   // play state not kept (see above)
+  mixFill(L.mix);
+  filterFill(L.filt);
+  bmLiveGet(L.bm); kyLiveGet(L.ky);
+}
+void sessionLoad() {                   // setup(): AFTER bmInit() + kyInit() (+ the mix/filter/DRIFT loads)
+  static LiveBlock L; EEPROM.get(LIVE_ADDR, L);
+  if (L.valid == LIVE_VALID && L.ver == 1) {
+    bmLiveSet(L.bm);                   // drums first: it also sets the tempo...
+    patchApply(L.acid);                // ...acid last, so its exact tempo wins
+    bmStoredTempo = (float)seq.tempo;
+    kyLiveSet(L.ky);
+    mixApply(L.mix);
+    filterApply(L.filt);
+  } else {                             // first boot after the update: the old SESSION block
+    SessionBlock s; EEPROM.get(SESSION_ADDR, s);
+    if (s.valid == SESSION_VALID && s.ver == 1) { bmSessionSet(s.bm); kySessionSet(s.ky); }
+  }
+  liveBuild(liveLast);                 // baseline = what's live now
+}
+// loop1() (core 1), before the deferred commit. Reads core-0 state (a torn read
+// just looks like a change and is caught again on the next pass).
+void sessionService() {
+  static uint32_t lastPoll = 0, changedMs = 0;
+  static LiveBlock cur, cand;           // ~260 B each: static, not on core 1's stack
+  const uint32_t now = millis();
+  if (now - lastPoll < 250) return;
+  lastPoll = now;
+  liveBuild(cur);
+  if (liveForceSave) {                 // a reset: store it now
+    liveForceSave = false;
+    EEPROM.put(LIVE_ADDR, cur); liveLast = cur; gLivePending = false; saveCommit = true; gSaveReqMs = millis();
+    return;
+  }
+  if (memcmp(&cur, &liveLast, sizeof cur) == 0) { gLivePending = false; return; }
+  if (!gLivePending || memcmp(&cur, &cand, sizeof cur) != 0) { cand = cur; changedMs = now; gLivePending = true; return; }
+  if (now - changedMs >= 2000) {       // stable for 2 s → into the EEPROM RAM copy
+    EEPROM.put(LIVE_ADDR, cur);
+    liveLast = cur; gLivePending = false;
+    saveCommit = true; gSaveReqMs = millis();                 // flash write when everything's stopped
+  }
+}
+
+void filterApply(const FilterSettings& f);
 void loadFilterSettings() {
   FilterSettings f;
   EEPROM.get(FILTER_ADDR, f);
+  filterApply(f);
+}
+void filterApply(const FilterSettings& f) {
   if (f.valid != FILTER_VALID) return;   // no saved settings — keep SEED defaults
   gEnvCutNorm  = constrain(f.envCut,   (int16_t)0,  (int16_t)255);
   gEnvDecayDiv = constrain(f.decayDiv, (int16_t)2,  (int16_t)20);
   gHpCutMax    = constrain(f.cutMax,   (int16_t)110, (int16_t)190);
+  gAcidEnvClean = (f.envMode == ACID_ENV_CLEAN_TAG);
+  gSynthSwing   = ((f.synthSwing & 0xF0) == 0xD0 && (f.synthSwing & 0x0F) <= 2) ? (f.synthSwing & 0x0F) : 0;
+  if ((f.modeBits & 0xF0) == 0xE0 && ((f.modeBits >> 2) & 3) <= 2) {
+    gAcidDriveOn = f.modeBits & 1;  gAccSweepOn = !(f.modeBits & 2);  gAccentLvl = (f.modeBits >> 2) & 3;
+  } else { gAcidDriveOn = false; gAccSweepOn = true; gAccentLvl = 1; }
 }
 
 // =====================================================================
 // CHANNEL 2 SETTINGS SAVE / LOAD — separate EEPROM slot, same pattern as
 // accent settings above
 // =====================================================================
+// Full-detail current take (AMT/DCY), riding with save block 0. 'sum' ties it
+// to the per-step data it was recorded with, so a mismatched block (e.g. the
+// per-step data was replaced by older firmware) is ignored, not misapplied.
+#define CH2HI_ADDR   2752
+#define CH2HI_VALID  0xB3
+struct Ch2AutoHiSave { uint8_t valid, bars; uint16_t sum; uint8_t v[2][CH2_AUTO_LEN * CH2_SUB]; };
+static_assert(CH2HI_ADDR + sizeof(Ch2AutoHiSave) <= LIVE_ADDR, "DRIFT REC detail block overlaps the LIVE session block");
+static_assert(CH2HI_ADDR >= 2688 + 64, "DRIFT REC detail block overlaps SESSION");
+static_assert(CH2HI_ADDR + sizeof(Ch2AutoHiSave) <= EEPROM_SIZE, "DRIFT REC detail block overruns EEPROM_SIZE");
+static_assert(EEPROM_SIZE <= 4096, "RP2040 EEPROM emulation is limited to one 4 KB sector");
+static uint16_t ch2AutoStepSum() {
+  uint16_t s = ch2AutoBars;
+  for (uint8_t L = 1; L < 3; L++) for (uint8_t i = 0; i < CH2_AUTO_LEN; i++) s = (uint16_t)(s * 31 + ch2AutoVal[L][i]);
+  return s;
+}
+
 void saveCh2Settings() {
   // v2 blob at the EEPROM tail — see Ch2SettingsX for why it moved.
   // Now also persists the ch2 STEP PATTERN, so rings/pattern survive a
@@ -3285,8 +4373,8 @@ void saveCh2Settings() {
   c.detuneCents = ch2DetuneCents;
   c.sound       = ch2Sound;
   c.amount      = ch2Amount;
-  c.pitchMode   = ch2PitchMode;
-  c.decaySel    = ch2DecaySel;
+  c.pitchMode   = (uint8_t)(ch2PitchMode | (ch2TrngSeed << 3));   // bits 3-7 = TRNG seed
+  c.decaySel    = ch2PackDecay();   // live DCY pot value, see ch2PackDecay()
   c.steps       = 0;
   for (uint8_t i = 0; i < NUM_STEPS; i++) if (ch2Steps[i]) c.steps |= (uint16_t)1 << i;
   c.echoSel = ch2EchoSel;
@@ -3308,9 +4396,19 @@ void saveCh2Settings() {
   // changes is the expected, occasional cost.)
   Ch2SettingsX existing;
   EEPROM.get(CH2X_ADDR, existing);
-  if (memcmp(&existing, &c, sizeof(c)) == 0) return;
+  Ch2AutoX x, xOld;                       // the 4-bar REC block counts as a change too
+  ch2AutoXFill(x);
+  EEPROM.get(CH2AUTOX_ADDR(0), xOld);
+  static Ch2AutoHiSave hNew, hOld;        // 1 KB each: static, not on the stack
+  hNew.valid = CH2HI_VALID; hNew.bars = ch2AutoBars; hNew.sum = ch2AutoStepSum();
+  memcpy(hNew.v, ch2AutoHi, sizeof hNew.v);
+  EEPROM.get(CH2HI_ADDR, hOld);
+  if (memcmp(&existing, &c, sizeof(c)) == 0 && memcmp(&xOld, &x, sizeof(x)) == 0 &&
+      memcmp(&hOld, &hNew, sizeof hNew) == 0) return;
   EEPROM.put(CH2X_ADDR, c);
-  saveCommit = true;
+  EEPROM.put(CH2AUTOX_ADDR(0), x);
+  EEPROM.put(CH2HI_ADDR, hNew);
+  saveCommit = true; gSaveReqMs = millis();
 }
 
 void loadCh2Settings() {
@@ -3322,7 +4420,9 @@ void loadCh2Settings() {
     ch2Sound       = (c.sound >= CH2_NUM_SOUNDS) ? 0 : c.sound;
     ch2Amount      = c.amount;
     ch2PitchMode   = c.pitchMode & 7;
+    ch2TrngSeed    = c.pitchMode >> 3;  ch2TrngGenerate(ch2TrngSeed);
     ch2DecaySel    = c.decaySel  & 7;
+    ch2UnpackDecay(c.decaySel);
     ch2EchoSel     = c.echoSel   & 7;
     ch2VerbSel     = c.verbSel   & 7;
     ch2ApplyVerb();   // no tempo dependency — safe to publish at load
@@ -3333,10 +4433,15 @@ void loadCh2Settings() {
     ch2ApplyEcho();
     ch2AutoRec = c.autoRec;
     for (uint8_t L=0;L<3;L++) for (uint8_t i=0;i<NUM_STEPS;i++) ch2AutoVal[L][i] = c.autoVal[L][i];
+    ch2AutoXLoad(0);              // full 4-bar REC if saved by this firmware
+    { static Ch2AutoHiSave h; EEPROM.get(CH2HI_ADDR, h);         // full-detail take, if it matches
+      if (h.valid == CH2HI_VALID && h.bars == ch2AutoBars && h.sum == ch2AutoStepSum())
+        memcpy(ch2AutoHi, h.v, sizeof ch2AutoHi); }
     for (uint8_t i = 0; i < NUM_STEPS; i++) {
       ch2Steps[i]       = (c.steps >> i) & 1;
       ch2StepNote[i]    = c.stepNote[i];      // per-step NOTE pitch (127 = none)
     }
+    ch2SyncDisplays();
     ch2EvoResetCadence();   // same reasoning as the other patch-load site — always,
                              // not just when EVOLVE is on (see that comment)
     return;
@@ -3352,6 +4457,7 @@ void loadCh2Settings() {
   ch2DetuneCents = constrain(o.detuneCents, (int16_t)0,  (int16_t)30);
   ch2Sound       = (o.sound >= CH2_NUM_SOUNDS) ? 0 : o.sound;
   ch2Amount      = o.amount;
+  ch2SyncDisplays();
 }
 
 // EUC PATTERN SLOTS SAVE / LOAD — see Ch2EucSlots. save fires immediately
@@ -3362,7 +4468,7 @@ void saveCh2EucSlots() {
   e.savedMask = ch2EucSavedMask;
   for (uint8_t s = 0; s < 8; s++) e.steps[s] = ch2EucCustom[s];
   EEPROM.put(CH2_EUC_ADDR, e);
-  saveCommit = true;   // actual flash write deferred to core1 (loop1)
+  saveCommit = true; gSaveReqMs = millis();   // actual flash write deferred to core1 (loop1)
 }
 
 void loadCh2EucSlots() {
@@ -3487,8 +4593,10 @@ void ch2FuncApply(uint8_t slot) {
              // Reset motion state so CHRD/PDL/INV/ECH1/WALK all start
              // predictably instead of inheriting wherever the counter
              // was left by whatever mode was active before.
+      // TRNG: every tap rolls a new hook (5-bit seed, saved with the patch).
+      if (slot == 7) { ch2TrngSeed = (uint8_t)((ch2TrngSeed + 1 + random(31)) & 31); ch2TrngGenerate(ch2TrngSeed); }
       ch2PitchMode = slot;
-      ch2ArpPos = 0; ch2WalkDeg = 0; ch2ArpPhase = 0;
+      ch2ArpPos = 0; ch2WalkDeg = 0; ch2ArpPhase = 0; ch2CntrSrc = -1;
       break;
     case 3: {  // ECHO
       // Clear the delay line when enabling from OFF — otherwise a stale
@@ -3551,7 +4659,21 @@ void doFuncApply(uint8_t slot) {
   if (funcSel == FUNC_NONE) return;
 
   switch (funcSel) {
-    case FUNC_KEY: {
+    case FUNC_KEY: {   // now MODE (the old KEY transpose is below, unreachable)
+      switch (slot) {
+        case 0: case 1: case 2: gSynthSwing = (uint8_t)slot; break;
+        case 3: gAcidEnvClean = false; break;
+        case 4: gAcidEnvClean = true;  break;
+        case 5: gAccSweepOn = !gAccSweepOn; if (!gAccSweepOn) gAccSweep = 0; break;
+        case 6: gAccentLvl = (uint8_t)((gAccentLvl + 1) % 3); break;
+        case 7: gAcidDriveOn = !gAcidDriveOn; break;
+        default: break;
+      }
+      saveFilterSettings();   // RAM copy + deferred commit (flash only when stopped)
+      ui.dirty = true; ui.barDirty = true;
+      break;
+    }
+    case 0xFE: {   // retired KEY transpose — kept so the logic isn't lost
       int newKey = KEY_MAP[slot] % 12;
       int delta  = newKey - 0;  // rootNote is always stored relative to key=C (0)
       // delta from C to newKey — use shortest path around the octave
@@ -3578,21 +4700,16 @@ void doFuncApply(uint8_t slot) {
       seq.sound = SOUND_MAP[constrain(slot, 0, 7)];
       noInterrupts();
       gSound = seq.sound;
-      filtA = filtB = 0; filtA2 = filtB2 = 0; HA1 = HB1 = HA2 = HB2 = 0;
-      gEnvCutoff = 0;
-      gEnvRes    = 0;
+      gAcidFiltReset = true;   // filter memory cleared at the next note start (no mid-note click)
       interrupts();
       ui.dirty = true;
       break;
     case FUNC_WALK:
-      kwMode       = constrain(slot, 0, 7);
-      kwStepCount  = 0;
-      kwEventCount = 0;
-      kwRoot       = seq.trans;
-      kwOctTrans   = 0;
-      kwForceAccent = false;
-      kwForceGlide  = false;
-      if (kwMode == 0) { seq.trans = 0; kwRoot = 0; }
+      kwMode = constrain(slot, 0, 7);
+      kwResync();                         // arms on the next pattern start
+      // OFF also clears any transpose a v1 walk baked into a saved pattern
+      // (v1 wrote its offset straight into seq.trans and saved it).
+      if (kwMode == 0) seq.trans = 0;
       ui.dirty = true;
       break;
     case FUNC_PATMODE:
@@ -3662,7 +4779,9 @@ void drawStepCellEx(uint8_t i, bool withLabel) {
   int by    = rY[row];
   uint8_t curForDisplay = (gDisplayCurOverride >= 0) ? (uint8_t)gDisplayCurOverride : seq.cur;
   bool isActive  = (i == curForDisplay && seqIsRunningForDisplay());
-  bool noteEditing = pNoteEdit[i];
+  uint8_t stepEd   = pStepEdit[i];                 // 1 = slide edit, 2 = condition edit
+  bool noteEditing = pNoteEdit[i] || stepEd;       // yellow ring for any step edit
+  bool holdArmed   = pHoldArmed[i] && !noteEditing;
 
   // Erase — bottom row extends 22px to cover the label strip below, but
   // ONLY when the label is being repainted this call. The chase variant
@@ -3687,6 +4806,7 @@ void drawStepCellEx(uint8_t i, bool withLabel) {
   if (s.accent && s.active && !isActive) tft.drawRoundRect(bx, by, bW, bH, 3, C_MGN);
 
   if (noteEditing) tft.drawRoundRect(bx-1, by-1, bW+2, bH+2, 4, C_YEL);
+  else if (holdArmed) tft.drawRoundRect(bx-1, by-1, bW+2, bH+2, 4, C_WHT);  // release = accent
 
   // CH2 trigger ring — violet outer border on any step with a channel-2
   // pulse programmed. Reads ch2Steps[] LIVE, so it renders in CH2 EDIT and
@@ -3714,7 +4834,7 @@ void drawStepCellEx(uint8_t i, bool withLabel) {
 
     tft.fillRect(bx+2, barTop, bW-4, noteBarH, barColor);
 
-    if (!noteEditing) {
+    if (!pNoteEdit[i] && !stepEd) {
       uint8_t cn = scaleNote(i);
       tft.setTextSize(1);
       int nw = (strlen(nName(cn)) + 1) * 6;
@@ -3739,9 +4859,36 @@ void drawStepCellEx(uint8_t i, bool withLabel) {
   tft.setCursor(bx+2, by+1);
   tft.print(i+1);
 
+  // Condition badge, top-right: "!4" (not bar 4) / "2" (every 2nd) / "4" (bar 4 only)
+  if (s.cond && s.active) {
+    static const char* const CB[4] = {"","!4"," 2"," 4"};
+    tft.setTextColor(C_GRN);
+    tft.setCursor(bx+bW-13, by+1);
+    tft.print(CB[s.cond & 3]);
+  }
+
+  // Hold+RES / Hold+DCY edit readout — replaces the note name while editing
+  if (stepEd) {
+    const char* t1 = (stepEd == 1) ? "SLD" : "BAR";
+    const char* t2 = (stepEd == 1) ? SLIDE_NAMES[s.glide ? (s.slideLen & 3) + 1 : 0]
+                                   : COND_NAMES[s.cond & 3];
+    tft.fillRect(bx+2, by+12, bW-4, 24, C_BG);
+    tft.drawRect(bx+2, by+12, bW-4, 24, C_YEL);
+    tft.setTextColor(C_YEL);
+    tft.setCursor(bx + (bW - (int)strlen(t1)*6) / 2, by+15); tft.print(t1);
+    tft.setCursor(bx + (bW - (int)strlen(t2)*6) / 2, by+25); tft.print(t2);
+  }
+
   // Indicator dots
   int indY = by + IND_Y_OFF + 3;
-  if (s.glide  && s.active)  tft.fillRect(bx+bW-6, indY, 6, 5,       C_CYN);
+  // Slide-out: cyan bar on the right edge, longer = longer slide, with a
+  // tip poking into the gap toward the next step (that's where it goes).
+  if (s.glide  && s.active) {
+    static const uint8_t SLIDE_BAR_W[4] = {5, 8, 11, 14};   // (not "SW" — that's the screen-width macro)
+    int w = SLIDE_BAR_W[s.slideLen & 3];
+    tft.fillRect(bx+bW-w, indY+1, w, 3, C_CYN);
+    tft.fillTriangle(bx+bW-1, indY-1, bx+bW-1, indY+5, bx+bW+1, indY+2, C_CYN);
+  }
   if (s.effect > 0)           tft.fillCircle(bx+5,   indY+2, 3,       C_CYN);
   if (s.accent && s.active)   tft.fillCircle(bx+bW/2,indY+2, 3,       C_MGN);
 
@@ -3808,7 +4955,7 @@ void drawFuncCell(uint8_t i) {
   int bx  = sX + col*(bW+bSp);
   int by  = rY[1];                 // row 1 only
 
-  bool noteEditing = pNoteEdit[i];
+  bool noteEditing = pNoteEdit[i] || pStepEdit[i];
   bool isSelected  = ch2EditMode
     ? (funcMode && ch2FuncSel == (uint8_t)(i - 8))
     : (funcMode && (funcSel != FUNC_NONE) && ((int)(i-8) == (int)funcSel));
@@ -3906,9 +5053,10 @@ void drawValStrip() {
         if (clr) { tft.print("REC CLEARED - lanes wiped"); return; }
         tft.print(rec ? "* RECORDING - move pots (tap=stop)  "
                       : "REC  tap=start  hold=clear   ");
-        if (ch2AutoRec & 1) tft.print("OCT ");
-        if (ch2AutoRec & 2) tft.print("AMT ");
-        if (ch2AutoRec & 4) tft.print("DCY ");
+        if ((ch2AutoRec | ch2RecActive) & 1) tft.print((ch2RecActive & 1) ? "*OCT " : "OCT ");
+        if ((ch2AutoRec | ch2RecActive) & 2) tft.print((ch2RecActive & 2) ? "*AMT " : "AMT ");
+        if ((ch2AutoRec | ch2RecActive) & 4) tft.print((ch2RecActive & 4) ? "*DCY " : "DCY ");
+        if (ch2AutoRec | ch2RecActive) { tft.print(ch2AutoBars); tft.print("BAR"); }
         return;
       }
       default: return;  // unreachable — all 8 slots live
@@ -3997,10 +5145,26 @@ void drawValStrip() {
   int activeIdx = -1;
 
   switch (funcSel) {
-    case FUNC_KEY:
-      labels = VSTRIP_KEY;
-      for (int s=0; s<8; s++) if (KEY_MAP[s]%12 == seq.key) { activeIdx=s; break; }
-      break;
+    case FUNC_KEY: {  // MODE: several tiles can be lit at once, labels show state
+      static const char* const ACC_LBL[3] = {"ACC L", "ACC M", "ACC H"};
+      const char* lbl[8] = {"S:OFF", "S:HLF", "S:FUL", "CLASC", "CLEAN",
+                            gAccSweepOn ? "SWP" : "swp", ACC_LBL[gAccentLvl % 3],
+                            gAcidDriveOn ? "DRIVE" : "drive"};
+      const bool on[8] = {gSynthSwing == 0, gSynthSwing == 1, gSynthSwing == 2,
+                          !gAcidEnvClean, gAcidEnvClean, gAccSweepOn,
+                          gAccentLvl != 1, gAcidDriveOn};
+      for (uint8_t t = 0; t < 8; t++) {
+        bmFillDrumBuffer();  // one tile per iteration — keep GP2 fed
+        int tx = t * VS_W;
+        tft.fillRect(tx, VS_Y, VS_W, VS_H, on[t] ? C_CYN : 0x0861);
+        tft.drawRect(tx, VS_Y, VS_W, VS_H, on[t] ? C_WHT : C_DGR);
+        tft.setTextColor(on[t] ? C_BG : C_MGR);
+        int fw = strlen(lbl[t]) * 6;
+        tft.setCursor(tx + (VS_W - fw) / 2, VS_Y + (VS_H - 7) / 2);
+        tft.print(lbl[t]);
+      }
+      return;
+    }
     case FUNC_PAT:
       labels = VSTRIP_PAT;
       activeIdx = (int)curPreset;
@@ -4468,6 +5632,9 @@ void drawSlotDots() {
 
     if (!slotHasData[s]) {
       tft.drawCircle(cx, DOT_Y, DOT_R, C_DGR);          // hollow grey = empty
+    } else if (gSlotPendingMask & (1 << s)) {
+      tft.fillCircle(cx, DOT_Y, DOT_R, C_ORG);          // orange = saved, flash write pending (stop to commit)
+      tft.drawCircle(cx, DOT_Y, DOT_R, C_RED);
     } else if ((int8_t)s == lastLoadedSlot) {
       tft.fillCircle(cx, DOT_Y, DOT_R, C_CYN);          // cyan = currently loaded
       tft.drawCircle(cx, DOT_Y, DOT_R, C_WHT);
@@ -5010,9 +6177,10 @@ void doModeSwitch() {
     // drums->synth doesn't wipe a live pattern and its function tweaks.
     // When drums are silent we still reset to a clean Basic slate. Saved
     // slots only take effect when explicitly selected while in drum mode.
-    if (!bmPlaying) {
-      bmResetToBasic();
-    }
+    // (Used to bmResetToBasic() here whenever drums were stopped, which
+    // threw away whatever beat you'd picked/edited every time you came back
+    // to the drum screen. Slots are only ever loaded explicitly now, so the
+    // old reason for it — a saved slot silently becoming live — is gone.)
     bmPotPickup = (uint8_t)(analogRead(POT_CUT) >> 2);
     // BM_SW_A/B (pads 9+10) are very likely still physically held during
     // this transition. Leave bmPState/bmPLast untouched (still true,
@@ -5100,9 +6268,321 @@ void syncOutPoll() {
 }
 
 // =====================================================================
+// ACID VOICE CONTROL — runs EVERY control tick, on EVERY screen
+// =====================================================================
+// This used to live inside updateControl()'s acid-screen pot branch, i.e.
+// after the bmMode early-return and skipped in DRIFT edit / MIX EDIT /
+// SETTINGS. But it isn't UI — it's part of the sound: the cutoff tracks the
+// amp envelope (volSub4), PULSE LFO advances, SUB SQUARE's sub follows the
+// note. Skipping it froze all of that at whatever instant you left the acid
+// screen, so acid sounded different (and randomly so) on every other screen,
+// and SUB SQUARE went out of tune. Now it always runs, fed by acid's HELD
+// pot values (gAcidHeld*), which only the acid pot context ever writes.
+int  gAcidHeldCut     = 512;   // raw 0-1023, acid's own CUT (held while elsewhere)
+int  gAcidHeldResOrig = 512;   // raw 0-1023, un-reversed physical RES position
+int  gAcidHeldDcy     = 512;   // raw 0-1023, acid's own DCY
+bool gPotLive[3]      = {false,false,false};  // per-pot soft-takeover state for the
+                                              // CURRENT pot context (acid/DRIFT/mix)
+
+void updateAcidVoice() {
+  const int rawCut     = gAcidHeldCut;
+  const int rawResOrig = gAcidHeldResOrig;
+  const int rawRes     = 1023 - rawResOrig;   // reversed copy, as before
+
+  gDecaySpeed    = gAcidHeldDcy + 3;
+  lastDecaySpeed = gDecaySpeed;
+
+  uint8_t si    = constrain(gSound, 0, 10);
+  int mappedRes = restrictValue(rawRes, soundRange[si][0], soundRange[si][1]);
+  int mappedCut = restrictValue(rawCut, soundRange[si][2], soundRange[si][3]);
+
+  // HP filter resonance — FULL-TRAVEL tap of the front RES pot, bypassing the
+  // soundRange/-512 dead-zone (which wasted ~60% of this pot's rotation).
+  {
+    int16_t rk = (int16_t)((1023 - rawResOrig) >> 2);  // 0..255 full travel (reversed: CCW = more)
+    gAcidResCoeffQ8 = (int16_t)(20 + (rk * 250) / 255); // coeff 0.08..1.05 (Q8) — into scream
+    gResTrim        = (int16_t)(110 - (rk * 50) / 255);  // full body -> trimmed (floor 60) for peak headroom
+  }
+
+  // Envelope volume decay contribution (pre-calc)
+  int16_t volSub4  = (gVolSub > 400) ? 100 : (gVolSub >> 2);
+
+  switch (gSound) {
+    case 0: case 2: {
+      // SAW / SUPERSAW: the pot used to reach 255 but the filter stops at
+      // gHpCutMax (TONE, default 170), so the top ~30% of CUT barely did
+      // anything (only kept the tail open as volSub4 closes it). Rescaled to
+      // end 40 above the ceiling: the sweep now keeps moving to the end of
+      // the pot, and full CUT still holds the decaying tail open.
+      int c = mappedCut / 4;
+      c = 17 + ((c - 17) * (gHpCutMax + 40 - 17)) / (255 - 17);
+      gCutoff   = max(0, c - volSub4);
+      gResonance= mappedRes - 512;
+    } break;
+    case 1: case 3:
+      gCutoff   = max(0, mappedCut/4 - volSub4);
+      gResonance= mappedRes - 512;
+      break;
+    case 4:
+      gCutoff   = max(0, mappedCut/4 - volSub4) >> 4;
+      gResonance= mappedRes - 512;
+      goto combFb;
+    case 5: case 6: case 7:
+      gCutoff   = max(0, mappedCut - volSub4) >> 4;
+      gResonance= mappedRes - 512;
+    combFb: {
+      // COMB feedback, full RES travel, same direction as the LPF sounds'
+      // resonance (CW = more), plus the accent swell. Capped at 0.95: below 1
+      // so the comb rings instead of running away (it used to reach ~1.4 and
+      // pin the output to the floor most of the time).
+      int fb = (rawRes >> 2) + (gEnvRes >> 3);
+      gCombFbQ8 = (int16_t)min(fb * 243 / 255, 243);
+    } break;
+    case 8:
+      if (mappedRes < 10) {
+        if (lfoOffset > 0 && lfoOffset > (128 - (mappedCut>>3))) {
+          phaseSw = lfoOffset; lfoOffset--;
+        } else {
+          phaseSw = 128 - (mappedCut>>3); lfoPos = 0x10000; lfoOffset = 0;
+        }
+      } else {
+        lfoPos += mappedRes - 10;
+        int lfoVal = restrictValue((sinetable[(lfoPos>>10)&255]<<2)+8, 128, 128-(mappedCut>>3));
+        phaseSw = (uint8_t)lfoVal; lfoOffset = phaseSw;
+      }
+      gCutoff   = max(0, (((rawCut>>2) * (gHpCutMax + 40)) / 255) - volSub4);   // full CUT travel = up to the TONE ceiling
+      gResonance= rawResOrig - 512;
+      break;
+    case 9:
+      // Sub Square — main square layered with a sub-octave square wave.
+      subFreq = (uint16_t)max(1, gFreq >> 1);  // one octave below carrier — must track EVERY note
+      subMix  = (uint16_t)constrain(mappedCut, 0, 1023);
+      gCutoff   = max(0, (((rawCut>>2) * (gHpCutMax + 40)) / 255) - volSub4);
+      gResonance= rawResOrig - 512;
+      break;
+    case 10:
+      gCutoff   = max(0, mappedCut - volSub4) >> 1;
+      gResonance= mappedRes;
+      break;
+  }
+
+  // Resonance smoothing — power curve on the positive (peak) side only.
+  if (gResonance > 0 && gResonance < 512) {
+    gResonance = (int16_t)resCurve[gResonance];
+  }
+}
+
+// ── ACID SWING: deferred, sample-exact trigger ─────────────────────────
+// A swung acid step can't simply call triggerNote() later: the moment it is
+// due falls between control ticks, and triggerNote() uses float maths and
+// flash-resident calls that must not run inside the flash-free audio routine.
+// So the step's whole tail is PREPARED at the step (all maths done here) and
+// APPLIED by acidApplyTrig() — plain stores, RAM-resident — from updateAudio()
+// after an exact number of samples. The note, a rest's cut-off, and the slide
+// hold all move together, so the previous note keeps sounding (or sliding)
+// right up to the swung note.
+// (AcidTrig / gAcidTrig / gAcidTrigCnt are declared with the SYNTH SWING globals)
+
+static void acidPrepTrig(uint8_t freqIdx, bool accent, bool slideIn, uint8_t slideLen, bool slideOut) {
+  AcidTrig& t = gAcidTrig;
+  t.kind = 1; t.slideIn = slideIn; t.accent = accent; t.slideOut = slideOut;
+  gLastCh1Note = freqIdx;
+  t.f   = noteFreq[constrain((int)freqIdx, 0, 59)] / 2;
+  t.fQ8 = (int32_t)t.f << 8;
+  t.blepInv = (1u << 24) / (t.f ? t.f : 1);
+  // full-length slide fits the swung step's SHORTER length (gAcidStepLenUs)
+  float tauMs = (slideLen >= 3) ? (float)gAcidStepLenUs / 4000.0f : (float)SLIDE_TAU_MS[slideLen];
+  if (tauMs < 4.0f) tauMs = 4.0f;
+  t.slideK      = 1.0f - expf(-(1000.0f / MOZZI_CONTROL_RATE) / tauMs);
+  t.slideLog    = log2f((float)max((int32_t)256, aFreqQ8));
+  t.slideTgtLog = log2f((float)t.fQ8);
+  t.envCut = accent ? accEnvCut() : gEnvCutNorm;
+  t.envRes = accent ? accRes() : ENV_RES_NORMAL;
+  t.accVol = accVolSub();
+  gLastStepMs = millis();
+}
+// Same writes, same order as triggerNote() + the end of advanceStep().
+void __not_in_flash_func(acidApplyTrig)() {
+  AcidTrig& t = gAcidTrig;
+  if (!t.kind) return;
+  const uint8_t kind = t.kind; t.kind = 0;
+  if (!acidPlaying || !seq.running) return;       // stopped during the swing delay
+  if (kind == 2) { gVolSub = 500; gSlideHold = false; return; }
+  const bool legato = t.slideIn && gVolSub < 300;
+  if (legato && t.fQ8 != aFreqQ8) {
+    gSlideK = t.slideK; gSlideLog = t.slideLog; gSlideTgtLog = t.slideTgtLog;
+    gTarget = t.f; gGlide = true;
+  } else if (!legato) {
+    gFreq = t.f; gFreqFP = t.fQ8; gTarget = t.f; gGlide = false;
+    aFreqQ8 = t.fQ8; gFreqQ8End = t.fQ8; gFreqQ8Ramp = 0;
+    cnt = 0; cntFrac = 0; subFlip = 0; gBlepInv = t.blepInv;
+    cnt2 = 0x5555; cnt3 = 0xAAAA; cnt2Frac = cnt3Frac = 0;
+  }
+  if (!legato) {
+    if (gAcidFiltReset) { filtA = filtB = 0; filtA2 = filtB2 = 0; HA1 = HB1 = HA2 = HB2 = 0; gAcidFiltReset = false; }
+    gVolSub = t.accent ? t.accVol : 30;
+    gEnvCutoff = t.envCut; gEnvRes = t.envRes; gAccentActive = t.accent;
+    if (t.accent) accSweepCharge();
+  } else if (t.accent) {
+    if (gEnvRes < t.envRes) gEnvRes = t.envRes;   // (t.envRes is the accent res here)
+    gAccentActive = true;
+    accSweepCharge();
+  }
+  gSlideHold = t.slideOut;
+}
+
+// Retrigger / Stutter step FX. Was after updateControl()'s bmMode return, so
+// both FX silently stopped firing on the drum screen. Now runs on every
+// screen. Gated on acidPlaying: gEffect keeps its last value after acid
+// stops, and these used to keep calling triggerNote() with acid silent —
+// which also re-set gLastCh1Note, re-pinning DRIFT's FOLLOW modes to a
+// stale pitch right after the stop handler had deliberately cleared it.
+void acidTimedFx() {
+  static uint8_t lastMicron = 0;
+  uint8_t micron = 0;
+  if (seq.running && seq.interval > 0) {
+    // From acid's own (possibly swung) step start, over its real length.
+    const int32_t el = (int32_t)(micros() - gAcidStepUs);
+    const uint32_t len = gAcidStepLenUs ? gAcidStepLenUs : seq.interval;
+    micron = (el <= 0) ? 0 : (uint8_t)constrain((int32_t)(((uint32_t)el * 64) / len), 0, 63);
+  }
+  if (acidPlaying && seq.running && gAcidStepOn && !gAcidTrigCnt) {
+    if (gEffect == 2) {             // Retrigger at half-step
+      if (micron >= 32 && lastMicron < 32) {
+        triggerNote(gStepNote, seq.steps[seq.cur].accent, false, 0);
+      }
+    } else if (gEffect == 3) {      // Stutter at 1/3 and 2/3 of the step
+      if ((micron >= 21 && lastMicron < 21) || (micron >= 42 && lastMicron < 42)) {
+        triggerNote(gStepNote, false, false, 0);
+      }
+    }
+  }
+  lastMicron = micron;
+}
+
+// Sync in/out servicing. Was after the bmMode return too, so on the drum
+// screen SYNC IN stopped tracking tempo and SYNC OUT's gate was never pulled
+// low again (stuck HIGH = no clock edges for downstream gear).
+void syncTick() {
+  syncOk = syncMode;  // sync active only when boot-selected
+
+  // SYNC IN — TEMPO SUBDIVISION. Measure the interval between pulses and set
+  // seq.interval to interval / SYNC_STEPS_PER_PULSE; the sequencer timer then
+  // plays that many evenly-spaced steps across each pulse. Timestamp comes from
+  // the ISR (gSyncPulseMicros), so it isn't quantized to the 256Hz loop.
+  static uint32_t lastSyncMicros = 0;
+  if (syncOk && !syncOutMode && gSyncPulseFlag) {
+    gSyncPulseFlag = false;   // consume — ISR may set it again immediately after
+    uint32_t pMicros = gSyncPulseMicros;   // snapshot the ISR timestamp
+    if (lastSyncMicros != 0) {
+      uint32_t dUs = pMicros - lastSyncMicros;
+      if (dUs > 5000 && dUs < 6000000) {   // ~10 BPM .. very fast sanity window
+        seq.interval = dUs / SYNC_STEPS_PER_PULSE;   // per-16th-step duration (us)
+        uint32_t quarterUs = (uint32_t)(((uint64_t)dUs * 4UL) / SYNC_STEPS_PER_PULSE);
+        if (quarterUs > 0) {
+          uint16_t newTempo = (uint16_t)constrain(60000000UL / quarterUs, 20, 300);
+          if (newTempo != seq.tempo) {
+            seq.tempo    = newTempo;
+            ui.barDirty  = true;
+            ui.infoDirty = true;
+          }
+        }
+      }
+    }
+    lastSyncMicros = pMicros;
+  }
+
+  // SYNC OUT: pull the per-step gate low once its width elapses.
+  syncOutPoll();
+}
+
+// =====================================================================
 // MOZZI updateControl() — 256Hz
 // =====================================================================
+// Acid back to its power-on pattern/settings (part of RESET ALL).
+void acidFactoryReset() {
+  // (was the pads 1+2 long-hold acid reset)
+  const uint8_t defNote[16] = {24,24,24,27,24,36,31,29,24,31,29,31,36,24,36,39};
+  for (uint8_t s=0; s<NUM_STEPS; s++) {
+    seq.steps[s].note   = defNote[s];
+    seq.rootNote[s]     = defNote[s];
+    seq.origNote[s]     = defNote[s];
+    seq.steps[s].active = true;
+    seq.steps[s].accent = false;
+    seq.steps[s].glide  = false;
+    seq.steps[s].slideLen = 0;
+    seq.steps[s].cond   = 0;
+    seq.steps[s].effect = 0;
+  }
+  seq.len      = 16;   seq.tempo    = 120;
+  seq.interval = bpm2us(120);
+  seq.key      = 0;    seq.scale    = 0;
+  seq.sound    = 0;    seq.octave   = 1;
+  seq.trans    = 0;    seq.algo     = 0;
+  gSound       = 0;
+  kwMode=0; kwResync();
+  noInterrupts();
+  filtA=0; filtB=0; filtA2=filtB2=0; HA1=HB1=HA2=HB2=0; gEnvCutoff=0;
+  interrupts();
+  gPorta=false; gPortaSpeed=4;
+  rrMode=0; rrPingFwd=true;
+  funcMode=false; funcSel=FUNC_NONE;
+  fxAssignMode=false; fxAssignHasFx=false;
+  ui.dirty=true; ui.fullDirty=true; ui.infoDirty=true;
+}
+
+// ─── RESET ALL ──────────────────────────────────────────────────────────
+// Hold pads 1+2 on ACID / DRIFT / DRUMS: under 1 s = PLAY/STOP (on release, as
+// always); 1-4 s = the screen says RELEASE = RESET ALL and letting go resets
+// EVERYTHING; past 4 s it says CANCELLED and letting go does nothing. (KEYS
+// has no reset gesture: pads 1-8 are chords there, and holding two is music.)
+// Replaces the old per-screen resets (acid at 0.5 s, DRIFT 0.5 s, drums 1 s).
+// The 4 save slots, the DRIFT EUC slots and the KEYS slots are kept.
+volatile uint8_t gResetPrompt = 0;   // 0 none, 1 RELEASE = RESET ALL, 2 CANCELLED (drawn by loop1)
+uint8_t resetHoldClass(uint32_t holdMs) {
+  return holdMs >= 4000 ? 2 : holdMs >= 1000 ? 1 : 0;
+}
+extern void bmDoReset(); extern void kyResetAll();
+extern bool bmPatternEditMode;
+void fullSessionReset() {
+  // everything stops
+  acidPlaying = false; driftPlaying = false;
+  if (bmPlaying) bmStopDrums();
+  seq.running = false;
+  kyResetAll();
+  acidFactoryReset();
+  ch2DoReset();
+  bmDoReset();
+  // settings pages back to their seeds
+  mixAcidLevel = MIX_UNITY_ACID; mixDriftLevel = MIX_UNITY; mixDrumLevel = MIX_UNITY;
+  recomputeMixGains();
+  gEnvCutNorm = ENV_CUTOFF_NORMAL; gEnvDecayDiv = ENV_DECAY_NORMAL; gHpCutMax = ACID_HP_CUT_MAX;
+  gAcidEnvClean = false; gSynthSwing = 0;
+  gAcidDriveOn = false; gAccSweepOn = true; gAccentLvl = 1; gAccSweep = 0;
+  setEditMode = false; mixEditMode = false; funcMode = false; funcSel = FUNC_NONE;
+  // and straight into the EEPROM RAM copy (flash once everything's stopped)
+  saveMixSettings(); saveFilterSettings(); saveCh2Settings();
+  liveForceSave = true;
+  ui.dirty = true; ui.fullDirty = true; ui.infoDirty = true; ui.barDirty = true;
+  if (bmMode) bmFullDirty = true;
+}
+
 void updateControl() {
+  {  // RESET ALL prompt: pads 1+2 held (read raw — every screen except KEYS)
+    static bool both = false; static uint32_t bothSince = 0;
+    const bool b = !kyMode && !(bmMode && bmPatternEditMode)
+                 && digitalRead(PAD_PINS[0]) == LOW && digitalRead(PAD_PINS[1]) == LOW;
+    uint8_t pr = 0;
+    if (b) { if (!both) { both = true; bothSince = millis(); } pr = resetHoldClass(millis() - bothSince); }
+    else both = false;
+    if (pr != gResetPrompt) gResetPrompt = pr;
+  }
+  {  // DRIFT's current state → EEPROM RAM copy once a second (was only on leaving
+     // the DRIFT screen). saveCh2Settings() skips the put when nothing changed.
+    static uint32_t lastCh2Save = 0;
+    const uint32_t nowS = millis();
+    if (nowS - lastCh2Save >= 1000) { lastCh2Save = nowS; saveCh2Settings(); }
+  }
   // ── Beat Machine: drum clock always runs, mode switch on pads 1+2+3 ─
   // Sync acid play state when drum play toggled from drum mode
   if (bmPlayChanged) {
@@ -5113,7 +6593,7 @@ void updateControl() {
       // (i.e. acid was also stopped). If acid is running the clock
       // is already ticking at the right phase — leave it alone.
       if (!seq.running) {
-        seq.running = true;
+        seq.running = true; ch2AutoResync(); kwResync(); gPassArmed = false; gPassPartial = false; kyLoopResync(); gStepIdx = 0;
         seq.cur = seq.len - 1;
         seq.lastUs = micros();
         syncPulse = 0;
@@ -5123,7 +6603,7 @@ void updateControl() {
     } else {
       // Drums stopped — only stop the shared clock if acid is also not playing.
       // If acid is still playing, the clock must keep ticking for acid steps.
-      if (!acidPlaying) {
+      if (!acidPlaying && !kyLoopWantsClock()) {
         seq.running = false;
       }
     }
@@ -5181,7 +6661,7 @@ void updateControl() {
           if (!acidPlaying) {
             acidPlaying = true;
             if (!seq.running) {
-              seq.running = true;
+              seq.running = true; ch2AutoResync(); kwResync(); gPassArmed = false; gPassPartial = false; kyLoopResync(); gStepIdx = 0;
               seq.lastUs = micros();
               syncPulse = 0;
             }
@@ -5278,20 +6758,30 @@ void updateControl() {
     setEditArmed=false;
   }
   bmUpdateControl();   // always tick drum clock regardless of mode
+  kyService();         // KEYS ARP gates / stop handling — every screen (Keys.ino)
 
   // Glide and envelope always run regardless of mode — keeps acid sounding right
   // when playing simultaneously with drums
   {
     uint32_t now_ae = millis();
     if (gGlide) {
-      gFreqFP += gGlideStep;
-      int32_t newFreq = gFreqFP >> 8;
-      if (gGlideStep > 0) {
-        if (newFreq >= (int32_t)gTarget) { gFreqFP = (int32_t)gTarget << 8; gGlide = false; }
+      // RC approach in log-pitch, then hand the audio path a per-sample
+      // ramp to this tick's end point (64 samples per control tick).
+      gSlideLog += (gSlideTgtLog - gSlideLog) * gSlideK;
+      int32_t endQ8;
+      if (fabsf(gSlideTgtLog - gSlideLog) < 0.0015f) {   // < ~2 cents: land exactly
+        endQ8  = (int32_t)gTarget << 8;
+        gGlide = false;
       } else {
-        if (newFreq <= (int32_t)gTarget) { gFreqFP = (int32_t)gTarget << 8; gGlide = false; }
+        endQ8  = (int32_t)exp2f(gSlideLog);
       }
-      gFreq = (uint16_t)constrain(gFreqFP >> 8, 1, 65535);
+      int32_t ramp = (endQ8 - aFreqQ8) / (AUDIO_RATE / MOZZI_CONTROL_RATE);
+      if (ramp == 0 && endQ8 != aFreqQ8) ramp = (endQ8 > aFreqQ8) ? 1 : -1;
+      gFreqQ8End  = endQ8;
+      gFreqQ8Ramp = ramp;
+      gFreqFP     = endQ8;
+      acidBlepInvFor((uint32_t)endQ8 >> 8);   // slide: keep the PolyBLEP width tracking the pitch
+      gFreq       = (uint16_t)constrain(endQ8 >> 8, 1, 65535);
     }
     static uint32_t lastFallMs = 0;
     static int32_t  fallFrac   = 0;
@@ -5300,17 +6790,26 @@ void updateControl() {
       uint32_t elapsed = now_ae - lastFallMs;
       lastFallMs = now_ae;
       int fallSpeed = gDecaySpeed;
-      if (gGlide || seq.steps[seq.cur].glide) fallSpeed *= 2;
+      // DCY at the very top (>=1024) = no amp decay (drone). The FILTER
+      // envelope used to sit inside this test too, so up there it froze at
+      // its peak — filter stuck open, no wah. It now always decays, at the
+      // slowest rate the pot otherwise allows.
       if (fallSpeed < 1024) {
         fallFrac += (int32_t)elapsed * 1024;
         int32_t steps = fallFrac / fallSpeed;
         fallFrac -= steps * fallSpeed;
-        gVolSub  += (int16_t)steps;
+        // Slide-out step: the 303 holds the gate open, so the amp doesn't
+        // decay until the slide lands. The filter envelope below still
+        // decays as normal — that's what makes a slide phrase "talk".
+        if (!gSlideHold) gVolSub += (int16_t)steps;
+      }
+      {
+        if (fallSpeed > 1023) fallSpeed = 1023;
         // Accented notes get a slower filter-envelope decay — the cutoff
         // sweeps down over a longer "wah" rather than snapping back at the
         // same rate as a normal hit, matching the 303's accent behaviour
         // (accent raises both the envelope peak and its decay time).
-        int envDiv  = gAccentActive ? ACCENT_DECAY_FIXED : gEnvDecayDiv;
+        int envDiv  = gAccentActive ? ACC_DCY[gAccentLvl % 3] : gEnvDecayDiv;   // MODE pad 7
         int envSpeed = max(fallSpeed / envDiv, 1);
         envFrac += (int32_t)elapsed * 1024;
         int32_t envSteps = envFrac / envSpeed;
@@ -5319,6 +6818,14 @@ void updateControl() {
         gEnvRes    -= (int16_t)envSteps;
         if (gEnvCutoff <= 0) { gEnvCutoff = 0; gAccentActive = false; }
         if (gEnvRes    <= 0)   gEnvRes    = 0;
+      }
+      {  // ACCENT SWEEP drain: exponential, tau ACC_SWEEP_TAU_MS (Q8 remainder kept)
+        static int32_t accQ8 = 0;
+        int32_t a = ((int32_t)gAccSweep << 8) + accQ8;
+        a -= (a * (int32_t)elapsed) / ACC_SWEEP_TAU_MS;
+        if (a < 0) a = 0;
+        gAccSweep = (int16_t)(a >> 8); accQ8 = a & 0xFF;
+        if (!seq.running) { gAccSweep = 0; accQ8 = 0; }
       }
       gVolSub    = constrain((int16_t)gVolSub,    (int16_t)-128, (int16_t)500);
       gEnvCutoff = constrain((int16_t)gEnvCutoff, (int16_t)0,    (int16_t)255);
@@ -5333,12 +6840,28 @@ void updateControl() {
   // evenly-spaced steps. Internal and SYNC OUT modes free-run on seq.interval.
   if (seq.running) {
     uint32_t us = micros();
-    if (us - seq.lastUs >= seq.interval) {
+    // GLOBAL SWING: seq.lastUs stays on the straight grid; an odd 16th fires
+    // gSwingPct % of a step after its grid time — for acid, DRIFT, drums and
+    // KEYS alike (swing used to live in the drum engine only, so acid and
+    // drums disagreed whenever SWNG was up).
+    const uint32_t off = (gStepIdx & 1) ? (uint32_t)(((uint64_t)seq.interval * gSwingPct) / 100) : 0;
+    if (us - seq.lastUs >= seq.interval + off) {
       seq.lastUs += seq.interval;  // advance by exact interval, not captured time
       // Catch-up: if we fell more than one interval behind, snap forward
       // (prevents cascade of rapid fires after a long delay)
-      if (us - seq.lastUs >= seq.interval) seq.lastUs = us - (seq.interval >> 1);
+      if (us - seq.lastUs >= seq.interval + off) seq.lastUs = us - off;
+      gStepTimeUs = seq.lastUs + off;     // this step's IDEAL time (the tick noticed it up to ~4 ms later)
+      {  // SYNTH SWING: parity from the drum pattern when drums play (so acid,
+         // DRIFT and KEYS swing the very same 16ths), else steps since PLAY.
+        const bool odd = bmPlaying ? (bmDrumPos & 1) : (gStepIdx & 1);
+        const uint32_t pct = ((uint32_t)bmStoredSwing * 60) / 255;          // drum knob, 0..60 %
+        gSynthSwingAmtUs = gSynthSwing ? (uint32_t)(((uint64_t)seq.interval * pct) / (gSynthSwing == 2 ? 100 : 200)) : 0;
+        gSynthSwingOffUs = odd ? gSynthSwingAmtUs : 0;
+      }
+      gStepIdx++;
+      gEvT = gStepTimeUs; gEvTValid = true;
       advanceStep();
+      gEvTValid = false;
       syncOutPulse();   // SYNC OUT: gate every SYNC_STEPS_PER_PULSE steps (no-op otherwise)
     }
   }
@@ -5405,7 +6928,27 @@ void updateControl() {
   // Arm the pot re-arm so returning to acid/DRIFT re-seeds pickup — the
   // ownership block below never runs in drum mode, so without this a
   // synth->drums->synth trip would let the drum knob positions bleed in.
-  if (bmMode) { gPotCtxReArm = true; return; }
+  // ...but acid's voice control, its timed FX and sync servicing are SOUND,
+  // not UI, so they run on the drum screen too (see updateAcidVoice()).
+  if (bmMode) {
+    gPotCtxReArm = true;
+    updateAcidVoice();
+    acidTimedFx();
+    ch2AutoSmooth();
+    syncTick();
+    return;
+  }
+  // KEYS screen owns pads + pots (Keys.ino). Same deal as drums: the other
+  // engines' SOUND keeps running, only the surface changes hands.
+  if (kyMode) {
+    gPotCtxReArm = true;
+    updateAcidVoice();
+    acidTimedFx();
+    ch2AutoSmooth();
+    syncTick();
+    kyUpdateControl();
+    return;
+  }
 
   uint32_t now = millis();
 
@@ -5416,6 +6959,12 @@ void updateControl() {
   rawRes        = 1023 - rawRes;  // reverse pot direction
   int rawDecay  = analogRead(POT_DECAY);
   // Share with BeatMachine2 — prevents double ADC reads on same pins
+  // Physical positions, before per-engine ownership substitutes held values.
+  // Step editing (hold + CUT/RES/DCY) reads THESE — it must follow your hand
+  // even while the voice's own values are locked or waiting for pickup.
+  const int liveCut = rawCut;
+  const int liveRes = rawRes;     // already reversed: CW = more
+  const int liveDcy = rawDecay;
 
   // ── PER-ENGINE POT OWNERSHIP ────────────────────────────────────────
   // Skipped entirely in SETTINGS mode: the three pots belong to the filter
@@ -5463,9 +7012,34 @@ void updateControl() {
         ctxSeeded[ctx] = true;
       }
     }
+    // Step-hold lock (acid only): while a step pad is held the pots edit
+    // that STEP (note / slide / condition), so acid's own CUT/RES/DCY freeze.
+    // On release, any pot that moved during the hold has to be picked up
+    // again (no jump to the new position); untouched pots stay live.
+    static bool    lockWas = false;
+    static int     lockSnap[3];
+    const bool     lockNow = gStepHoldLock && ctx == 0;
+    if (lockNow && !lockWas) {
+      for (uint8_t L = 0; L < 3; L++) lockSnap[L] = liveRaw[L];
+    } else if (!lockNow && lockWas) {
+      for (uint8_t L = 0; L < 3; L++) {
+        if (abs(liveRaw[L] - lockSnap[L]) > POT_PICKUP_DELTA) { potLive[L] = false; potSnap[L] = liveRaw[L]; }
+      }
+    }
+    lockWas = lockNow;
     for (uint8_t L = 0; L < 3; L++) {
-      if (!potLive[L] && abs(liveRaw[L] - potSnap[L]) > POT_PICKUP_DELTA) potLive[L] = true;
-      if (potLive[L]) ctxHeld[ctx][L] = liveRaw[L];
+      if (!lockNow) {
+        if (!potLive[L] && abs(liveRaw[L] - potSnap[L]) > POT_PICKUP_DELTA) potLive[L] = true;
+        if (potLive[L]) ctxHeld[ctx][L] = liveRaw[L];
+      }
+      gPotLive[L] = potLive[L];
+    }
+    // Acid's held values feed updateAcidVoice() on EVERY screen. Only the
+    // acid context writes them, so DRIFT / MIX pot moves never leak in.
+    if (ctx == 0) {
+      gAcidHeldCut     = ctxHeld[0][0];
+      gAcidHeldResOrig = ctxHeld[0][1];
+      gAcidHeldDcy     = ctxHeld[0][2];
     }
     rawCut     = ctxHeld[ctx][0];
     rawResOrig = ctxHeld[ctx][1];
@@ -5479,7 +7053,7 @@ void updateControl() {
     ui.barDirty = true;
   }
 
-  gDecaySpeed = rawDecay + 3;
+  // gDecaySpeed is set in updateAcidVoice() from acid's held DCY.
 
   // Display bars: in ACID they track the raw physical pots. In DRIFT they
   // must track the VALUE driving the sound (ch2*Display, set by
@@ -5503,10 +7077,8 @@ void updateControl() {
 
   if (mixEditMode) {
     // Levels are handled in the hoisted block above (so they also work on
-    // the drum screen). All that's left here is freezing channel 1's tone:
-    // gCutoff/gResonance/gDecaySpeed hold their last values so the live
-    // bassline keeps its sound while the same pots are borrowed for mixing.
-    gDecaySpeed = lastDecaySpeed;
+    // the drum screen). Acid keeps sounding normally: updateAcidVoice()
+    // runs from its own held pot values, which MIX pot moves never touch.
   } else if (ch2EditMode) {
     // CH2 EDIT: CUT/RES/DCY pots live-control the pulse layer's octave,
     // detune, and per-engine "amount" while its screen/pads are active
@@ -5514,8 +7086,8 @@ void updateControl() {
     // three stay live throughout so you can dial in tone while auditioning
     // engines on the SOUND page). Normal gDecaySpeed is frozen at its last
     // value, same reasoning as Accent Edit — editing channel 2 shouldn't
-    // change channel 1's live tone.
-    gDecaySpeed = lastDecaySpeed;
+    // change channel 1's live tone. (Now automatic: updateAcidVoice() reads
+    // only acid's held pot values.)
 
     // POT MAP (revised): CUT=octave, RES=per-engine AMOUNT (was on DCY
     // pot), DCY=live decay time. Detune removed as a control.
@@ -5527,112 +7099,62 @@ void updateControl() {
     // cost, same as before.
     int rawv[3] = { (int)rawCut, (int)rawResOrig, (int)rawDecay };
     bool armed = ch2Recording;
-    if (armed && !ch2PrevRecArmed) { for (uint8_t L=0;L<3;L++) ch2RecSnap[L]=rawv[L]; ch2RecActive=0; }
-    if (!armed && ch2PrevRecArmed) ch2RecActive = 0;   // stopped: end capture
+    if (armed && !ch2PrevRecArmed)
+      for (uint8_t L=0;L<3;L++) { ch2RecSnap[L]=rawv[L]; ch2RecPrevRaw[L]=rawv[L]; }
+    if (!armed && ch2PrevRecArmed) ch2TakeFinishAll();   // REC off: keep what was captured
+    if (ch2RecActive && !driftPlaying) ch2TakeFinishAll(); // DRIFT stopped mid-take
     ch2PrevRecArmed = armed;
-    static int prevRawDcy = -1;
+    // HYSTERESIS: the pots' normal 1-3 count noise used to be applied every
+    // control tick. On engines where AMT works in stages (FOLDR drive, CRUSH
+    // bits, FM index...) a knob resting near a stage boundary flipped between
+    // two stages 256x a second = constant ticking (worst while recording, as
+    // a take re-applies the knob every tick). A lane now follows the knob only
+    // when it moves 4+ counts (or reaches an end stop), and that steadied
+    // value is also what gets recorded.
+    static int ch2Filt[3] = {-1, -1, -1}, ch2Applied[3] = {-1, -1, -1};
     for (uint8_t L = 0; L < 3; L++) {
-      bool active = ch2RecActive & (1 << L);
-      // Arm a lane the first time its pot moves past threshold while
-      // recording. On arming, baseline-fill every step with the current
-      // value so un-swept steps don't jump — your sweep then overwrites
-      // steps as the playhead passes them.
-      if (armed && !active && ch2RecSnap[L] >= 0 && abs(rawv[L]-ch2RecSnap[L]) > 16) {
-        ch2RecActive |= (1 << L); ch2AutoRec |= (1 << L); active = true;
-        for (uint8_t i = 0; i < NUM_STEPS; i++) ch2AutoVal[L][i] = (uint8_t)(rawv[L] >> 2);
-      }
-      if (active) {                                     // recording this lane
-        ch2AutoVal[L][seq.cur] = (uint8_t)(rawv[L] >> 2);
-        if (L != 2 || rawv[2] != prevRawDcy) ch2ApplyPotRaw(L, rawv[L]);  // hear it live
-      } else if (ch2AutoRec & (1 << L)) {
-        // recorded lane, not recording now → advanceStep playback owns it
-      } else {
-        if (L != 2 || rawv[2] != prevRawDcy) ch2ApplyPotRaw(L, rawv[L]);  // normal live
-      }
+      const int r = rawv[L], f0 = ch2Filt[L];
+      if (f0 < 0 || abs(r - f0) >= 4 || (r <= 2 && f0 != r) || (r >= 1021 && f0 != r)) ch2Filt[L] = r;
     }
-    prevRawDcy = rawv[2];
-  } else {
-  lastDecaySpeed = gDecaySpeed;
-
-  uint8_t si    = constrain(gSound, 0, 10);
-  int mappedRes = restrictValue(rawRes, soundRange[si][0], soundRange[si][1]);
-  int mappedCut = restrictValue(rawCut, soundRange[si][2], soundRange[si][3]);
-
-  // HP filter resonance — FULL-TRAVEL tap of the front RES pot, bypassing the
-  // soundRange/-512 dead-zone (which wasted ~60% of this pot's rotation). This
-  // is the acid resonance control now. rawResOrig is the raw physical position
-  // (0-1023, CW = higher); flip the shift operand here if CW should mean less.
-  {
-    int16_t rk = (int16_t)((1023 - rawResOrig) >> 2);  // 0..255 full travel (reversed: CCW = more)
-    gAcidResCoeffQ8 = (int16_t)(20 + (rk * 250) / 255); // coeff 0.08..1.05 (Q8) — into scream
-    gResTrim        = (int16_t)(110 - (rk * 50) / 255);  // full body -> trimmed (floor 60) for peak headroom
-  }
-
-  // Envelope volume decay contribution (pre-calc)
-  int16_t volSub4  = (gVolSub > 400) ? 100 : (gVolSub >> 2);
-
-  switch (gSound) {
-    case 0: case 1: case 2: case 3:
-      gCutoff   = max(0, mappedCut/4 - volSub4);
-      gResonance= mappedRes - 512;
-      break;
-    case 4:
-      gCutoff   = max(0, mappedCut/4 - volSub4) >> 4;
-      gResonance= mappedRes - 512;
-      break;
-    case 5: case 6: case 7:
-      gCutoff   = max(0, mappedCut - volSub4) >> 4;
-      gResonance= mappedRes - 512;
-      break;
-    case 8:
-      if (mappedRes < 10) {
-        if (lfoOffset > 0 && lfoOffset > (128 - (mappedCut>>3))) {
-          phaseSw = lfoOffset; lfoOffset--;
-        } else {
-          phaseSw = 128 - (mappedCut>>3); lfoPos = 0x10000; lfoOffset = 0;
-        }
-      } else {
-        lfoPos += mappedRes - 10;
-        int lfoVal = restrictValue((sinetable[(lfoPos>>10)&255]<<2)+8, 128, 128-(mappedCut>>3));
-        phaseSw = (uint8_t)lfoVal; lfoOffset = phaseSw;
+    for (uint8_t L = 0; L < 3; L++) {
+      const int fv = ch2Filt[L];
+      ch2RecRaw[L] = fv;                                // ch2TakeStep() samples this each step
+      if (abs(rawv[L] - ch2RecPrevRaw[L]) > 6) { ch2RecPrevRaw[L] = rawv[L]; ch2RecMoveMs[L] = millis(); }
+      bool active = ch2RecActive & (1 << L);
+      // A take begins the first time this knob moves past threshold while
+      // REC is on — and only while DRIFT is playing, since a take is
+      // measured in steps. See the REC v2 notes at ch2TakeStep().
+      if (armed && !active && driftPlaying && seq.running &&
+          ch2RecSnap[L] >= 0 && abs(rawv[L]-ch2RecSnap[L]) > 16) {
+        ch2TakeBegin(L, rawv[L]); active = true;
       }
-      gCutoff   = max(0, (rawCut>>2) - volSub4);
-      gResonance= rawResOrig - 512;
-      break;
-    case 9:
-      // Sub Square — main square layered with a sub-octave square wave.
-      // mappedCut (0-1023) -> mix balance: 0 = all carrier, max = all sub-octave.
-      // mappedRes (0-1023, reversed) -> filter resonance (shared LPF).
-      subFreq = (uint16_t)max(1, gFreq >> 1);  // one octave below carrier
-      subMix  = (uint16_t)constrain(mappedCut, 0, 1023);
-      gCutoff   = max(0, (rawCut>>2) - volSub4);
-      gResonance= rawResOrig - 512;
-      break;
-    case 10:
-      gCutoff   = max(0, mappedCut - volSub4) >> 1;
-      gResonance= mappedRes;
-      break;
+      if (active) {                                     // in a take: hear the knob live
+        if (fv != ch2Applied[L]) { ch2Applied[L] = fv; ch2ApplyPotRaw(L, fv); }
+        ch2SubCollect(L, fv);                           // full-detail capture (AMT/DCY)
+      } else if (ch2AutoRec & (1 << L)) {
+        // recorded lane, not recording now → playback owns it
+        ch2Applied[L] = -1;                             // re-apply the knob the moment it's live again
+      } else if (gPotLive[L]) {
+        // Normal live — but ONLY once this pot has actually been moved since
+        // entering DRIFT (soft takeover). Previously this applied the held
+        // value every tick regardless, so merely OPENING the DRIFT screen
+        // overwrote the octave/amount/decay you'd just loaded from a slot
+        // (or restored at boot) with old knob positions.
+        if (fv != ch2Applied[L]) { ch2Applied[L] = fv; ch2ApplyPotRaw(L, fv); }
+      } else ch2Applied[L] = -1;
+    }
   }
-
-  // Resonance smoothing — apply power curve to positive gResonance only.
-  // The damping region (gResonance < 0) stays linear; the resonance peak region
-  // builds gradually from zero instead of jumping abruptly at the pot midpoint.
-  if (gResonance > 0 && gResonance < 512) {
-    gResonance = (int16_t)resCurve[gResonance];
-  }
-  // Note: accent's filter character (extra cutoff brightness + resonance
-  // "squelch") comes entirely from the gEnvCutoff/gEnvRes envelopes set in
-  // triggerNote() and applied in updateAudio() via effCut/effRes. There is
-  // deliberately no separate static accent boost here — a single decaying
-  // envelope reads as a 303-style sweep rather than a step that's simply
-  // "on" for its whole duration.
-  }  // end !mixEditMode
+  // (The acid pot -> filter mapping that used to sit in an else-branch here
+  // moved to updateAcidVoice(), called below on every pass.)
   }  // end !setEditMode (synth pot ownership skipped while tweaking settings)
+
+  // Acid voice control — every pass, every screen (see updateAcidVoice()).
+  updateAcidVoice();
 
   // ── PAD READS ──────────────────────────────────────────────────────
   // Re-use rawCut (already read) for note-edit pot quantisation
   uint8_t scaleTotal = scalePosCount();
-  uint8_t potPos     = (uint8_t)((rawCut * (long)scaleTotal) / 1024);
+  uint8_t potPos     = (uint8_t)((liveCut * (long)scaleTotal) / 1024);
   if (potPos >= scaleTotal) potPos = scaleTotal - 1;
   uint8_t noteEditPotStep = scalePosToAbs(potPos);
 
@@ -5644,6 +7166,8 @@ void updateControl() {
       if (r) {
         // ── PAD PRESSED ────────────────────────────────────────────
         pDown[i]=now; pLong[i]=false; pNoteEdit[i]=false; pChord[i]=false;
+        pStepEdit[i]=0; pHoldArmed[i]=false;
+        pResSnap[i]=(int16_t)liveRes; pDcySnap[i]=(int16_t)liveDcy;
         if (i == LAYER_PAD_C) p11Deferred = false;  // fresh press — stale defer state dies here
         pLastPotStep[i]=noteEditPotStep;
 
@@ -5717,6 +7241,8 @@ void updateControl() {
           mixEditArmed=true; mixEditArmMs=now;
           continue;  // skip all other pad actions
         }
+        // (SYNTH SWING and CLASSIC/CLEAN used to be pads 15/16 here — they
+        //  live on the MODE page now, FUNC page 1.)
         // FUNC chord (pads 7+8)
         else if ((i==PAD_FUNC_A && pState[PAD_FUNC_B] && (now-pDown[PAD_FUNC_B])<200) ||
                  (i==PAD_FUNC_B && pState[PAD_FUNC_A] && (now-pDown[PAD_FUNC_A])<200)) {
@@ -5869,40 +7395,11 @@ void updateControl() {
         if (pChord[i]) {
           if ((i==PAD_PLAY_A || i==PAD_PLAY_B) && pChord[PAD_PLAY_A] && pChord[PAD_PLAY_B]) {
             uint32_t holdMs = now - max(pDown[PAD_PLAY_A], pDown[PAD_PLAY_B]);
-            if (holdMs >= (uint32_t)LG) {
-              if (ch2EditMode) {
-                // In DRIFT edit — this hold resets CHANNEL 2 only (pattern,
-                // sound, and fx), same idea as the acid/drum resets below
-                // but scoped so it doesn't touch channel 1 or drums.
-                ch2DoReset();
-              } else {
-                // Long hold — FACTORY RESET (sequencer keeps running)
-                const uint8_t defNote[16] = {24,24,24,27,24,36,31,29,24,31,29,31,36,24,36,39};
-                for (uint8_t s=0; s<NUM_STEPS; s++) {
-                  seq.steps[s].note   = defNote[s];
-                  seq.rootNote[s]     = defNote[s];
-                  seq.origNote[s]     = defNote[s];
-                  seq.steps[s].active = true;
-                  seq.steps[s].accent = false;
-                  seq.steps[s].glide  = false;
-                  seq.steps[s].effect = 0;
-                }
-                seq.len      = 16;   seq.tempo    = 120;
-                seq.interval = bpm2us(120);
-                seq.key      = 0;    seq.scale    = 0;
-                seq.sound    = 0;    seq.octave   = 1;
-                seq.trans    = 0;    seq.algo     = 0;
-                gSound       = 0;
-                kwMode=0; kwStepCount=0; kwEventCount=0; kwRoot=0; kwOctTrans=0; kwForceAccent=false; kwForceGlide=false;
-                noInterrupts();
-                filtA=0; filtB=0; filtA2=filtB2=0; HA1=HB1=HA2=HB2=0; gEnvCutoff=0;
-                interrupts();
-                gPorta=false; gPortaSpeed=4;
-                rrMode=0; rrPingFwd=true;
-                funcMode=false; funcSel=FUNC_NONE;
-                fxAssignMode=false; fxAssignHasFx=false;
-                ui.dirty=true; ui.fullDirty=true; ui.infoDirty=true;
-              }
+            const uint8_t rc = resetHoldClass(holdMs);
+            if (rc == 1) {
+              fullSessionReset();          // held 1-4 s: RESET ALL (every engine + settings)
+            } else if (rc == 2) {
+              // held 4 s+: cancelled — nothing happens (not even PLAY/STOP)
             } else if (ch2SynthMode) {
               // Short press, DRIFT is the CURRENT EDIT FOCUS — toggle
               // DRIFT's OWN play/stop, not acid's. Acid (GP15) and DRIFT
@@ -5914,9 +7411,9 @@ void updateControl() {
               // other — it joins the mix (pot permitting) without touching
               // the first one's play state.
               if (!driftPlaying) {
-                driftPlaying = true;
+                driftPlaying = true; ch2AutoResync();
                 if (!seq.running) {
-                  seq.running = true;
+                  seq.running = true; ch2AutoResync(); kwResync(); gPassArmed = false; gPassPartial = false; kyLoopResync(); gStepIdx = 0;
                   seq.cur = seq.len - 1;
                   seq.lastUs = micros();
                   syncPulse = 0;
@@ -5927,7 +7424,7 @@ void updateControl() {
                 // Stopping DRIFT only — ACID's own play state (acidPlaying)
                 // is untouched, and if it's playing it stays audible; the
                 // shared clock keeps ticking if acid or drums still want it.
-                if (!acidPlaying && !bmPlaying) {
+                if (!acidPlaying && !bmPlaying && !kyLoopWantsClock()) {
                   seq.running = false;
                 }
               }
@@ -5945,7 +7442,7 @@ void updateControl() {
                 acidPlaying = true;
                 // Ensure the shared clock is ticking.
                 if (!seq.running) {
-                  seq.running = true;
+                  seq.running = true; ch2AutoResync(); kwResync(); gPassArmed = false; gPassPartial = false; kyLoopResync(); gStepIdx = 0;
                   seq.cur = seq.len - 1;
                   seq.lastUs = micros();
                   syncPulse = 0;
@@ -5956,7 +7453,7 @@ void updateControl() {
                 // Stopping acid only — drums and DRIFT's own play state
                 // are untouched and keep driving the shared clock (and, for
                 // DRIFT, keep sounding) if either still wants it.
-                if (!bmPlaying && !driftPlaying) {
+                if (!bmPlaying && !driftPlaying && !kyLoopWantsClock()) {
                   seq.running = false;
                 }
                 // DRIFT's FOLLOW-family pitch modes (INV/RNDH/FOLW, see
@@ -5983,7 +7480,7 @@ void updateControl() {
         }
         else if (fxAssignMode) {
           if (i == PAD_FUNC_A || i == PAD_FUNC_B) doFXAssign(i);
-          pCycle[i]=0; pNoteEdit[i]=false; pLastPotStep[i]=255;
+          pCycle[i]=0; pNoteEdit[i]=false; pLastPotStep[i]=255; pStepEdit[i]=0; pHoldArmed[i]=false;
         }
         else if (ch2EditMode && !funcMode) {
           // Release during CH2 edit: pads 1-6 and 11-14 toggled on press
@@ -6007,7 +7504,7 @@ void updateControl() {
             if (ch2EvolSel) ch2EvoResetCadence();   // hand-editing the grid resets EVOLVE
             ui.dirty=true; ui.editDirty=true; ui.editStep=i;
           }
-          pCycle[i]=0; pNoteEdit[i]=false; pLastPotStep[i]=255;
+          pCycle[i]=0; pNoteEdit[i]=false; pLastPotStep[i]=255; pStepEdit[i]=0; pHoldArmed[i]=false;
         }
         else if (chainMode) {
           // Release during chain-build: the append itself already happened
@@ -6015,7 +7512,7 @@ void updateControl() {
           // Just clear press-tracking state so a later exit from chainMode
           // doesn't leave stale long-press/note-edit state behind for pads
           // 3-6 (or any other pad) that were tapped while building.
-          pCycle[i]=0; pNoteEdit[i]=false; pLastPotStep[i]=255;
+          pCycle[i]=0; pNoteEdit[i]=false; pLastPotStep[i]=255; pStepEdit[i]=0; pHoldArmed[i]=false;
         }
         else if (funcMode) {
           if (i == LAYER_PAD_C && p11Deferred) {
@@ -6034,12 +7531,12 @@ void updateControl() {
               if (!longPress) doFuncSelect(i);          // select REC page
             } else if (longPress) {
               bool had = ch2AutoRec != 0;               // clear
-              ch2AutoRec = 0; ch2RecActive = 0; ch2Recording = false;
+              ch2AutoClear(); ch2Recording = false;
               gCh2RecClrFlashMs = had ? millis() : 0;
               ui.dirty = true; ui.valDirty = true;
             } else {
               ch2Recording = !ch2Recording;             // start/stop
-              if (!ch2Recording) ch2RecActive = 0;
+              if (!ch2Recording) ch2TakeFinishAll();    // keep what was captured
               ui.dirty = true; ui.valDirty = true;
             }
           }
@@ -6060,7 +7557,7 @@ void updateControl() {
               doFuncApply(i);
             }
           }
-          pCycle[i]=0; pNoteEdit[i]=false; pLastPotStep[i]=255;
+          pCycle[i]=0; pNoteEdit[i]=false; pLastPotStep[i]=255; pStepEdit[i]=0; pHoldArmed[i]=false;
         }
         else if (walksMode && !funcMode && (i == PAD_FUNC_A || i == PAD_FUNC_B)) {
           // Pads 7/8 release without a FUNC chord having formed — treat as
@@ -6146,7 +7643,7 @@ void updateControl() {
         EEPROM.put(SLOT_ADDR(s), invalid);   // RAM-backed buffer only — cheap on core0
         slotHasData[s] = false;
       }
-      saveCommit    = true;   // actual flash write deferred to core1 (loop1)
+      saveCommit = true; gSaveReqMs = millis();   // actual flash write deferred to core1 (loop1)
       lastLoadedSlot= -1;
       // Flash "ACID SLOTS CLEARED" via the same overlay path save/load use —
       // drawSlotDots()/tft.* must never run on core0 (Mozzi's control path);
@@ -6196,10 +7693,12 @@ void updateControl() {
                              (p11Deferred || pState[BM_SW_A] || pState[BM_SW_B]);
     if (!pChord[i] && !layerChordForming &&
         !funcMode && !fxAssignMode && !chainMode && !ch2EditMode && !clearAllChordHeld &&
-        pState[i] && !pLong[i] && !pNoteEdit[i] && (now-pDown[i])>LG &&
+        pState[i] && !pLong[i] && !pNoteEdit[i] && !pStepEdit[i] && (now-pDown[i])>LG &&
         noteEditPotStep == pLastPotStep[i]) {
+      // Arm only — accent toggles on RELEASE if no pot gets turned (see
+      // doPadRelease). pLong stops the release from toggling the step off.
       pLong[i] = true;
-      doPadLong(i);
+      if (i < NUM_STEPS) { pHoldArmed[i] = true; ui.editStep = i; ui.dirty = true; ui.editDirty = true; }
     }
 
     // Note-edit via CUT pot (normal mode only)
@@ -6218,7 +7717,45 @@ void updateControl() {
         ui.editStep = i;
         ui.dirty=true; ui.editDirty=true;
       }
+
+      // Hold + RES = slide OUT of this step.  Lowest ~15% of travel = OFF,
+      // the rest splits into 303 / MED / LNG / STP.
+      // Hold + DCY = bar condition. CW (top quarter) = ALL, then NOT4 / 1:2 / 4:4
+      // — turning down = the step plays less often.
+      // Each engages only after real travel from where the pot was when the
+      // pad went down, so holding a step for accent can't nudge either.
+      // -2000 = "this lane is engaged for the rest of this hold".
+      if (pResSnap[i] != -2000 && abs(liveRes - pResSnap[i]) > STEP_EDIT_DELTA) { pResSnap[i] = -2000; pStepEdit[i] = 1; }
+      if (pDcySnap[i] != -2000 && abs(liveDcy - pDcySnap[i]) > STEP_EDIT_DELTA) { pDcySnap[i] = -2000; pStepEdit[i] = 2; }
+      Step& es = seq.steps[i];
+      bool changed = false;
+      if (pResSnap[i] == -2000) {          // slide lane engaged (stays engaged for this hold)
+        bool    gl  = liveRes >= 160;
+        uint8_t len = gl ? (uint8_t)min(3, (int)((liveRes - 160) * 4 / 864)) : es.slideLen;
+        if (gl != es.glide || len != es.slideLen) { es.glide = gl; es.slideLen = len; changed = true; pStepEdit[i] = 1; }
+      }
+      if (pDcySnap[i] == -2000) {          // condition lane engaged
+        uint8_t ch = (liveDcy >= 768) ? 0 : (liveDcy >= 512) ? 1 : (liveDcy >= 256) ? 2 : 3;
+        if (ch != es.cond) { es.cond = ch; changed = true; pStepEdit[i] = 2; }
+      }
+      if (pStepEdit[i] && (changed || !pLong[i])) {
+        pLong[i] = true;                   // an edit is never also a step on/off toggle
+        ui.editStep = i; ui.dirty = true; ui.editDirty = true;
+      }
     }
+  }
+
+  // Step-hold lock for the acid pots (applied next pass in the ownership
+  // block): any single step pad held past the note-edit delay in plain acid
+  // mode. Short taps never lock, so tapping steps while riding a knob with
+  // the other hand is unaffected.
+  {
+    bool lk = false;
+    if (!funcMode && !fxAssignMode && !chainMode && !ch2EditMode && !mixEditMode) {
+      for (uint8_t k = 0; k < NUM_STEPS; k++)
+        if (pState[k] && !pChord[k] && (now - pDown[k]) > 200) { lk = true; break; }
+    }
+    gStepHoldLock = lk;
   }
 
   // CH2 live gestures — must run after the pad scan so pState[] is current
@@ -6226,69 +7763,11 @@ void updateControl() {
   // the last held key still drops the transpose.
   ch2PollLiveGestures();
 
-  // Sub-step position (used by retrigger effect)
-  static uint8_t lastMicron = 0;
-  uint8_t micron = 0;
-  if (seq.running && seq.interval > 0) {
-    uint32_t elapsed = micros() - seq.lastUs;
-    micron = (uint8_t)constrain((int32_t)(elapsed * 64 / seq.interval), 0, 63);
-  }
-  if (seq.running && seq.steps[seq.cur].active && gEffect == 2) {
-    if (micron >= 32 && lastMicron < 32) {
-      uint8_t rni = constrain((int)scaleNote(seq.cur) + seq.trans, 0, 59);
-      triggerNote(rni, seq.steps[seq.cur].accent, false);
-    }
-  }
-  // Stutter: re-triggers at 1/3 and 2/3 of the step — creates flam/stutter feel
-  if (seq.running && seq.steps[seq.cur].active && gEffect == 3) {
-    if ((micron >= 21 && lastMicron < 21) || (micron >= 42 && lastMicron < 42)) {
-      uint8_t rni = constrain((int)scaleNote(seq.cur) + seq.trans, 0, 59);
-      triggerNote(rni, false, false);
-    }
-  }
-  lastMicron = micron;
-
-  // Sync — enabled only in sync mode (pad 14 held at boot)
-  syncOk = syncMode;  // sync active only when boot-selected
-
-  // SYNC IN — TEMPO SUBDIVISION. Your clock pulses once per beat, but acid
-  // sequences 16ths (SYNC_STEPS_PER_PULSE steps per pulse), so a pulse can't just
-  // advance one step (too slow, 4x) and can't burst 4 at once (rhythmically
-  // wrong). Instead, measure the interval between pulses and set seq.interval to
-  // interval / SYNC_STEPS_PER_PULSE — the internal clock above then plays exactly
-  // that many evenly-spaced steps across each pulse, at the source's tempo.
-  // Re-measured every pulse, so it tracks tempo changes; the timestamp comes from
-  // the ISR (gSyncPulseMicros), not this 256Hz loop, so it isn't quantized.
-  static uint32_t lastSyncMicros = 0;
-  if (syncOk && !syncOutMode && gSyncPulseFlag) {
-    gSyncPulseFlag = false;   // consume — ISR may set it again immediately after
-    uint32_t pMicros = gSyncPulseMicros;   // snapshot the ISR timestamp
-    if (lastSyncMicros != 0) {
-      uint32_t dUs = pMicros - lastSyncMicros;
-      if (dUs > 5000 && dUs < 6000000) {   // ~10 BPM .. very fast sanity window
-        seq.interval = dUs / SYNC_STEPS_PER_PULSE;   // per-16th-step duration (us)
-        // BPM readout: one pulse = SYNC_STEPS_PER_PULSE sixteenths; a quarter is
-        // 4 of them, so quarterUs = dUs * 4 / SYNC_STEPS_PER_PULSE.
-        uint32_t quarterUs = (uint32_t)(((uint64_t)dUs * 4UL) / SYNC_STEPS_PER_PULSE);
-        if (quarterUs > 0) {
-          uint16_t newTempo = (uint16_t)constrain(60000000UL / quarterUs, 20, 300);
-          if (newTempo != seq.tempo) {
-            seq.tempo    = newTempo;
-            ui.barDirty  = true;
-            ui.infoDirty = true;
-          }
-        }
-      }
-    }
-    lastSyncMicros = pMicros;
-  }
-
-  // SYNC OUT: pull the per-step gate low once its width elapses. The gate is
-  // driven HIGH per step by syncOutPulse() in the sequencer-advance block above.
-  // No-op whenever syncOutMode is false.
-  syncOutPoll();
-
-
+  // Retrigger/Stutter FX and sync servicing — shared with the drum-screen
+  // path above so they behave identically on every screen.
+  acidTimedFx();
+  ch2AutoSmooth();
+  syncTick();
 }
 
 // =====================================================================
@@ -6309,24 +7788,50 @@ void updateControl() {
 // general principle (updateAudio() reads more clearly as "gate, then
 // render"); there's currently only the one call site since DRIFT no
 // longer shares this output.
-static inline uint8_t computeAcidSample() {
-  cnt += gFreq;
+// RAM-resident explicitly: it's only in RAM if GCC chooses to inline it
+// into updateAudio(); a non-inlined copy would sit in flash and stall on XIP
+// while core 1 is busy with SPI. (Its tables are already __not_in_flash.)
+static inline uint8_t __not_in_flash_func(computeAcidSample)() {
+  // Fractional phase with per-sample slide ramp (see SLIDE ENGINE). Outside
+  // a slide the ramp is 0 and aFreqQ8 == gFreq<<8, i.e. exactly cnt += gFreq.
+  if (gFreqQ8Ramp) {
+    int32_t fq = aFreqQ8 + gFreqQ8Ramp;
+    if ((gFreqQ8Ramp > 0) ? (fq >= gFreqQ8End) : (fq <= gFreqQ8End)) { fq = gFreqQ8End; gFreqQ8Ramp = 0; }
+    aFreqQ8 = fq;
+  }
+  const uint32_t inc = (uint32_t)aFreqQ8 >> 8;   // phase step this sample (PolyBLEP width)
+  const uint32_t inv = gBlepInv;
+  {
+    const uint16_t prev = cnt;
+    uint32_t acc = (uint32_t)cntFrac + (uint32_t)aFreqQ8;
+    cnt     += (uint16_t)(acc >> 8);
+    cntFrac  = (uint8_t)acc;
+    if (cnt < prev) subFlip ^= 1;   // carrier wrapped
+  }
   int16_t o = 0;
   uint8_t rawOut = 128;
 
-  int16_t effCut = constrain((int16_t)gCutoff + gEnvCutoff, 0, 255);
+  int16_t effCut = constrain((int16_t)gCutoff + gEnvCutoff + gAccSweep, 0, 255);
   int16_t effRes = constrain((int16_t)gResonance + gEnvRes, -512, 511);
 
   switch (gSound) {
     case 0:  // SAW + LPF
-      o = 127 - (cnt >> 8);
+      o = acidSaw(cnt, inc, inv);
       goto lpf;
     case 1:  // SQR + LPF
-      o = (cnt < 32768) ? 100 : -100;
+      o = acidSqr(cnt, inc, inv);
       goto lpf;
-    case 2:  // SINE + LPF
-      o = (int16_t)sinetable[cnt >> 8] - 128;
+    case 2: {  // SUPERSAW + LPF — three saws, centre one exact, the others +/-9 cents
+      const int32_t dq = (aFreqQ8 * 85) >> 14;          // 2^(9/1200)-1 = 0.0052 ~ 85/16384
+      uint32_t a2 = (uint32_t)cnt2Frac + (uint32_t)(aFreqQ8 + dq); cnt2 += (uint16_t)(a2 >> 8); cnt2Frac = (uint8_t)a2;
+      uint32_t a3 = (uint32_t)cnt3Frac + (uint32_t)(aFreqQ8 - dq); cnt3 += (uint16_t)(a3 >> 8); cnt3Frac = (uint8_t)a3;
+      const int32_t s1 = acidSaw(cnt, inc, inv);
+      const int32_t s2 = acidSaw(cnt2, (uint32_t)(aFreqQ8 + dq) >> 8, inv);   // +/-0.5% width error: inaudible
+      const int32_t s3 = acidSaw(cnt3, (uint32_t)(aFreqQ8 - dq) >> 8, inv);
+      o = (int16_t)(((2 * s1 + s2 + s3) * 3) >> 3);   // x1.5: the detuned saws partly cancel, this matches SAW's level
+      if (o > 127) o = 127; else if (o < -128) o = -128;
       goto lpf;
+    }
     case 3:  // NOISE + LPF
       o = (int16_t)noisetable[(cnt >> 10) & 63] - 128;
       lpf: {
@@ -6337,10 +7842,14 @@ static inline uint8_t computeAcidSample() {
         // Both the coefficient (RES_MAX) and cutoff (CUT_MAX) are capped so neither a
         // hard resonance setting nor the deep envelope can push the peak up to where
         // the soft-clip aliases into a squeak. Overflow-safe: worst product ~70M < int32.
-        int16_t ecH = effCut > gHpCutMax ? gHpCutMax : effCut;
+        int16_t ceilH = gHpCutMax + gAccSweep
+                      + (gAccentActive ? (int16_t)((gEnvCutoff * ACC_LIFT_Q8[gAccentLvl % 3]) >> 8) : (int16_t)0);
+        if (ceilH > ACID_HP_ACC_CEIL) ceilH = ACID_HP_ACC_CEIL;    // accents open past TONE (see ACC_LIFT_Q8)
+        int16_t ecH = effCut > ceilH ? ceilH : effCut;
         int32_t coeffH = gAcidResCoeffQ8 + (gEnvRes >> 2);    // pot + accent envelope
         if (coeffH > ACID_HP_RES_MAX) coeffH = ACID_HP_RES_MAX;
         int32_t inH = (((int32_t)o * gResTrim) / 127) << 8;   // Q8, body-trimmed
+        if (gAcidDriveOn) inH = (inH * ACID_DRIVE_IN) >> 8;    // MODE pad 8: overdrive the filter
         int32_t hd1 = inH - HA1;
         HB1 += (hd1 * ecH) >> 8;
         HA1 += HB1 + ((hd1 * coeffH) >> 8);
@@ -6357,8 +7866,7 @@ static inline uint8_t computeAcidSample() {
         // linear, so low/mid resonance is unchanged; only a cranked peak bites.
         int32_t sH = mixedH >> 8;
         if (sH > 127) sH = 127; else if (sH < -127) sH = -127;
-        int16_t _o = (int16_t)sH - gVolSub + 128;
-        rawOut = (uint8_t)constrain(_o, 0, 255);
+        rawOut = acidOutEnv(sH);
 #elif ACID_LPF_4POLE
         // 303-style 24 dB/oct filter = TWO of the original 2-pole SVF stages
         // cascaded (stage 1 -> stage 2). Same effCut (0-255) / effRes
@@ -6409,10 +7917,10 @@ static inline uint8_t computeAcidSample() {
       } break;
 
     case 4:  // CSAW + COMB
-      o = 127 - (cnt >> 8);
+      o = acidSaw(cnt, inc, inv);
       goto comb;
     case 5:  // CSQR + COMB
-      o = (cnt < 32768) ? 100 : -100;
+      o = acidSqr(cnt, inc, inv);
       goto comb;
     case 6:  // CSIN + COMB
       o = (int16_t)sinetable[cnt >> 8] - 128;
@@ -6420,19 +7928,37 @@ static inline uint8_t computeAcidSample() {
     case 7:  // NOISE + COMB
       o = (int16_t)noisetable[(cnt >> 10) & 63] - 128;
       comb: {
-        filtA = o + (int16_t)combBuf[(combPtr - (uint8_t)gCutoff) & 255] * (effRes - 512) / 512;
-        int16_t outC = constrain(filtA - gVolSub + 128, 0, 255);
-        combBuf[combPtr++] = (uint8_t)outC;
-        rawOut = (uint8_t)outC;
+        // Feedback comb, v2. The delay line now holds the SIGNED, pre-envelope
+        // signal: it used to store the final 0-255 output, so every pass fed
+        // back a DC offset (and the amp envelope) and, with a coefficient that
+        // reached ~1.4, the output sat pinned at the floor 56-76% of the time
+        // and half the RES pot did nothing. Delay = CUT (as before; the decay
+        // still shortens it, so the ring rises as the note dies), feedback =
+        // RES over its full travel, saturated in the loop so a hard-ringing
+        // comb grits up rather than blowing up.
+        uint8_t D = (uint8_t)gCutoff; if (D == 0) D = 1;
+        const int32_t fb = gCombFbQ8;
+        int32_t y = (((int32_t)o * (256 - (fb >> 1))) >> 8) + (((int32_t)combBuf[(uint8_t)(combPtr - D)] * fb) >> 8);
+        y = acidSoftClip(y);
+        combBuf[combPtr++] = (int8_t)y;
+        rawOut = acidOutEnv(y);
       } break;
 
-    case 8:  // PWM + LPF — pulse wave (variable duty cycle via phaseSw), filtered like SQR
+    case 8: {  // PWM + LPF — pulse wave (variable duty cycle via phaseSw), filtered like SQR
+      // High once (cnt>>8) > phaseSw: rising edge at d, falling edge at the wrap.
+      const uint16_t d = (uint16_t)(((uint16_t)phaseSw + 1) << 8);
       o = ((cnt >> 8) > phaseSw) ? 100 : -100;
+      if (phaseSw < 255)
+        o += (int16_t)(((100 * acidBlep((uint16_t)(cnt - d), inc, inv)) >> 15) - ((100 * acidBlep(cnt, inc, inv)) >> 15));
       goto lpf;
+    }
     case 9: {  // Sub Square + LPF — main square layered with sub-octave square
-      subCnt += subFreq;
-      int16_t carrier = (cnt    < 32768) ? 100 : -100;
-      int16_t sub     = (subCnt < 32768) ? 100 : -100;
+      // The sub is the carrier's own phase with one more bit (subFlip), so it
+      // is EXACTLY an octave down and starts in phase on every note. It used to
+      // be a separate counter stepped by aFreqQ8>>9 — truncated, so it ran up
+      // to 13 cents flat on half the notes and drifted against the carrier.
+      int16_t carrier = acidSqr(cnt, inc, inv);
+      int16_t sub     = acidSqr((uint16_t)((cnt >> 1) | (subFlip ? 0x8000 : 0)), inc >> 1, inv << 1);
       // Crossfade: mix=0 -> all carrier, mix=1023 -> all sub
       o = (int16_t)(((int32_t)carrier * (1023 - (int32_t)subMix) + (int32_t)sub * subMix) >> 10);
       goto lpf;
@@ -6444,7 +7970,7 @@ static inline uint8_t computeAcidSample() {
               ? ((s >= 0) ? s + gCutoff : s - gCutoff)
               : ((s >= 0) ? 127 - s + (511 - gCutoff) : -s - (511 - gCutoff));
       filtA = constrain(filtA, -128, 127);
-      rawOut = (uint8_t)constrain(filtA - gVolSub + 128, 0, 255);
+      rawOut = acidOutEnv(filtA);
       break;
     }
     default: rawOut = 128; break;
@@ -6482,6 +8008,7 @@ AudioOutput __not_in_flash_func(updateAudio)() {
   uint32_t __benchT0;
   benchAudioEnter(__benchT0);
 #endif
+  if (gAcidTrigCnt && --gAcidTrigCnt == 0) acidApplyTrig();   // swung acid note, on its exact sample
 
   if (!seq.running) {
 #if BENCH_AUDIO_HEADROOM
@@ -6494,17 +8021,10 @@ AudioOutput __not_in_flash_func(updateAudio)() {
   int32_t dev = 0;
   if (acidPlaying) {
     int32_t d = (int32_t)computeAcidSample() - 128;             // deviation from silence
-    if (mixAcidGainQ8 != 256) {   // 256 = unity, skip the work on the common case
-      d = (d * (int32_t)mixAcidGainQ8) >> 8;                    // MIX EDIT trim/boost
-      // Soft-clip, mirroring bmSoftClip's shape in this 8-bit domain: above
-      // 3/4 of full scale the slope drops to 1/4 instead of hard-limiting.
-      // This is what lets acid be BOOSTED at all — the reason it was
-      // previously attenuate-only was that gain above 1.0x had nowhere to go
-      // but hard clipping, which buzzes. A soft knee gives it the same clean
-      // headroom DRIFT and drums get, so all three pots can behave the same.
-      if      (d >  96) { d =  96 + ((d -  96) >> 2); if (d >  127) d =  127; }
-      else if (d < -96) { d = -96 + ((d + 96) >> 2);  if (d < -128) d = -128; }
-    }
+    // MIX EDIT trim. Attenuate-only (gain <= 1.0, see MIX_UNITY_ACID), so
+    // it can't exceed the 8-bit range and needs no clipper. The soft clip
+    // that used to sit here is what made acid quieter above 2/3 travel.
+    if (mixAcidGainQ8 < 256) d = (d * (int32_t)mixAcidGainQ8) >> 8;
     dev = d;
   }
 
@@ -6535,15 +8055,18 @@ AudioOutput __not_in_flash_func(updateAudio)() {
   // naturally after stop; new notes are gated upstream (driftPlaying / bmPlaying
   // in advanceStep). Normal mode blends these three in ANALOG across two pins
   // via the PCB mix pot; sync collapses them onto one pin, so balance with MIX
-  // EDIT (per-engine trim already applied) — the soft-clip below just catches
-  // coincident peaks gracefully (same knee as the drum bus's bmSoftClip) rather
-  // than hard-wrapping.
+  // EDIT (per-engine trim already applied) — the bus limiter below catches
+  // coincident peaks cleanly (same limiter as the GP2 bus) rather than
+  // hard-wrapping.
+  aqServiceSync();   // timing engine: apply events due now (sync mode renders on core 0)
   int32_t drift = ch2RenderSample();
   if (mixDriftGainQ8 != 256) drift = (drift * (int32_t)mixDriftGainQ8) >> 8;
   int32_t drums = bmRenderDrumSample();
-  int32_t sum = (dev << 8) + drift + drums;                    // 16-bit domain, centred 0
-  if      (sum >  24576) { sum =  24576 + ((sum - 24576) >> 2); if (sum >  32600) sum =  32600; }
-  else if (sum < -24576) { sum = -24576 + ((sum + 24576) >> 2); if (sum < -32600) sum = -32600; }
+  static uint32_t syncDrumLimG = 65536;                        // core-0-only: drums limited on their own
+  drums = bmBusLimit(drums, syncDrumLimG);                     //   (so a kick can't duck acid/DRIFT/KEYS)
+  int32_t keys  = kyRenderSample();                            // KEYS (Keys.ino)
+  int32_t sum = (dev << 8) + drift + drums + keys;             // 16-bit domain, centred 0
+  sum = busSoftClip(sum);                                      // memoryless — no pumping
 #if BENCH_AUDIO_HEADROOM
   benchAudioExit(__benchT0);
 #endif
@@ -6554,6 +8077,17 @@ AudioOutput __not_in_flash_func(updateAudio)() {
 // SETUP
 // =====================================================================
 void setup() {
+  // QUIETER POWER (Dec 2026). On a standard Pico, GP23 is the onboard
+  // switching regulator's PS pin. Low (the default) lets it drop into
+  // power-save mode at light load, where it switches in irregular bursts —
+  // a known source of constant hiss/whine on Pico audio builds, whatever PSU
+  // feeds it. High forces fixed-frequency PWM mode: lower ripple, a few mA
+  // more current. Skipped on a Pico W / Pico 2 W, where GP23 is the wireless
+  // chip's power line instead.
+#if !defined(ARDUINO_RASPBERRY_PI_PICO_W) && !defined(ARDUINO_RASPBERRY_PI_PICO_2W)
+  pinMode(23, OUTPUT);
+  digitalWrite(23, HIGH);
+#endif
   Serial.begin(115200);  // kept for field debugging — USB CDC init is free
                          // and a serial port is invaluable when a build
                          // misbehaves; no runtime prints remain in normal
@@ -6922,12 +8456,20 @@ void setup() {
   loadCh2Settings();
   loadCh2EucSlots();
 
+  // Seed acid's held pot values so updateAcidVoice() has sane input before
+  // the first acid-screen control pass (which re-seeds them anyway).
+  gAcidHeldCut     = analogRead(POT_CUT);
+  gAcidHeldResOrig = analogRead(POT_RES);
+  gAcidHeldDcy     = analogRead(POT_DECAY);
+
   drawMain();
   ui.dirty     = true;
   ui.fullDirty = false;
   ui.lastMs    = millis();
 
   bmInit();
+  kyInit();   // KEYS sine table + parameters (Keys.ino)
+  sessionLoad();   // drum + KEYS settings as they were at power-off (after both inits)
   startMozzi(MOZZI_CONTROL_RATE);
   rp2040.fifo.push(1);  // signal core 1 that setup is complete
 
@@ -7041,7 +8583,7 @@ void loop1() {
   bool gotSwitch = false;
   uint32_t lastMsg = 0;
   while (rp2040.fifo.pop_nb(&fifoMsg)) {
-    if (fifoMsg == 2 || fifoMsg == 3) { gotSwitch = true; lastMsg = fifoMsg; }
+    if (fifoMsg == 2 || fifoMsg == 3 || fifoMsg == 4) { gotSwitch = true; lastMsg = fifoMsg; }
   }
   if (gotSwitch) {
     // Both draw targets below OWN their screen clear: bmDoDraw()->bmDrawMain()
@@ -7059,6 +8601,9 @@ void loop1() {
     if (lastMsg == 2) {
       bmFullDirty = true;
       bmDoDraw();            // bmDrawMain() clears the screen itself
+    } else if (lastMsg == 4) {
+      kyFullDirty = true;
+      kyDoDraw();            // KEYS screen (Keys.ino) clears the screen itself
     } else {
       ui.fullDirty = false;  // consume the flag; drawMain() below does the work
       // A mode switch is always a screen change, so drawMain() MUST clear.
@@ -7076,18 +8621,115 @@ void loop1() {
     bmDoDraw();
     bmFillDrumBuffer();
   }
-  if (saveCommit) {
-    saveCommit = false;
-    // EEPROM.commit() erases+programs a flash sector, which on RP2040
-    // stalls BOTH cores (multicore lockout) for tens of ms — DMA keeps
-    // draining GP2 but nothing can refill it. Same class of atomic,
-    // un-interspersable stall as the mode-switch fillScreen(): pre-fill
-    // to full capacity (~500ms) so the ring rides through the freeze.
-    bmFillDrumBufferMax();
-    EEPROM.commit();
+  if (kyMode) {
+    kyDoDraw();
     bmFillDrumBuffer();
   }
-  if (bmMode) return;
+  sessionService();   // drum/KEYS settings → EEPROM RAM copy when they've settled
+  // DEFERRED FLASH COMMIT — see COMMIT_IDLE_MS. EEPROM.commit() erases and
+  // programs a flash sector, which freezes BOTH cores for tens of ms: Mozzi's
+  // ISR on core 0 can't run, so GP15 drops out, and GP2 can't be refilled.
+  // No amount of buffering hides that while music is playing, so we simply
+  // don't do it while music is playing. Saves live in the EEPROM RAM copy
+  // (fully loadable) until every transport has been stopped COMMIT_IDLE_MS —
+  // the short grace lets a stop/start "restart from the top" not trigger it,
+  // and lets echo/verb tails ring out first.
+  //
+  // The old bmFillDrumBufferMax() prefill is gone: it queued ~500ms of GP2
+  // audio ahead of the commit, so every drum/DRIFT hit in the following
+  // half-second played late against acid. With nothing playing there is
+  // nothing to protect; worst case a still-decaying DRIFT tail clicks.
+  {
+    static uint32_t stoppedSinceMs = 0;
+    static bool     wasRunning     = true;
+    uint32_t nowC = millis();
+    if (seq.running) {
+      wasRunning = true;
+      // SAVE WHILE PLAYING (Dec 2026). A flash write freezes both cores for
+      // ~50 ms. GP2 (drums/DRIFT/KEYS) rides that out on its 125 ms DMA buffer
+      // (pre-filled first); GP15 (acid) just holds its last level — inaudible
+      // ONLY if acid is silent then. So while running, the commit waits for:
+      // nothing new for 1 s (on top of the session's own 2 s settle, ~3 s after
+      // your last tweak), acid stopped or in a rest/decayed gap with >= 70 ms
+      // before its next step, and >= 30 s since the last while-playing commit
+      // (one fixed flash sector, no wear levelling: <= 120 erases an hour).
+      // A line with no gaps at all saves when you stop acid. Not in sync mode
+      // (GP15 carries everything there).
+      static uint32_t lastRunCommitMs = 0;
+      if (saveCommit && !gLivePending && !syncMode
+          && !ch2Recording && !ch2RecActive          // never inside a DRIFT REC take
+          && nowC - gSaveReqMs >= 2000               // DRIFT saves land every 1 s while it changes
+          && (lastRunCommitMs == 0 || nowC - lastRunCommitMs >= 30000)) {
+        auto acidQuiet = []() -> bool {
+          if (!acidPlaying) return true;
+          return gVolSub >= 400 && !gAcidTrigCnt
+              && (int32_t)(seq.lastUs + seq.interval - micros()) >= 70000;
+        };
+        if (acidQuiet()) {
+          bmFillDrumBufferMax();            // GP2: full buffer before the freeze
+          if (acidQuiet() && saveCommit) {  // (the pre-fill took a few ms — re-check)
+            saveCommit = false;
+            EEPROM.commit();
+            lastRunCommitMs = millis();
+            gSlotPendingMask = 0;
+            gCommitDone = true;
+          }
+          bmFillDrumBuffer();
+        }
+      }
+    }
+    else {
+      if (wasRunning) { wasRunning = false; stoppedSinceMs = nowC; }
+      if (saveCommit && (nowC - stoppedSinceMs) >= COMMIT_IDLE_MS) {
+        saveCommit = false;
+        EEPROM.commit();
+        gSlotPendingMask = 0;
+        gCommitDone = true;      // repaint dots: orange -> yellow
+        bmFillDrumBuffer();
+      }
+    }
+  }
+  if (gCommitDone) {
+    gCommitDone = false;
+    if (bmMode) bmDotsDirty = true;   // drum screen redraws via bmDoDraw()
+    else if (kyMode) { /* KEYS screen has no slot dots */ }
+    else if (!fxAssignMode && !chainMode && !ui.slotOverlay && !ui.slotProgressShow) {
+      drawSlotDots();   // core 1 = the TFT core, safe here (same call drawSlotOverlay makes)
+    }
+  }
+  {  // RESET ALL prompt (gResetPrompt, set on core 0) — drawn over any screen
+    static uint8_t shown = 0; static uint32_t drawnMs = 0;
+    const uint8_t pr = gResetPrompt;
+    if (pr) {
+      if (pr != shown || millis() - drawnMs >= 150) {   // repaint: the screen underneath may nibble it
+        shown = pr; drawnMs = millis();
+        bmFillDrumBuffer();
+        tft.fillRect(40, 96, 240, 48, pr == 1 ? C_RED : C_DGR);
+        tft.drawRect(40, 96, 240, 48, C_WHT);
+        tft.setTextSize(2); tft.setTextColor(C_WHT);
+        if (pr == 1) { tft.setCursor(70, 104); tft.print("RESET ALL?"); }
+        else         { tft.setCursor(82, 104); tft.print("CANCELLED"); }
+        tft.setTextSize(1);
+        tft.setCursor(pr == 1 ? 52 : 70, 128);
+        tft.print(pr == 1 ? "let go = reset, hold 4s = cancel" : "let go - nothing changes");
+        bmFillDrumBuffer();
+      }
+    } else if (shown) {
+      shown = 0;
+      if (bmMode) bmFullDirty = true; else if (kyMode) kyFullDirty = true; else ui.fullDirty = true;
+    }
+  }
+  {  // SAVED dot, top-right on every screen. GREEN = everything is in flash, safe
+     // to switch off. ORANGE = changes not in flash yet: they get there ~2 s
+     // after they stop changing, once everything's been stopped for a moment.
+    static int8_t shownSaved = -1; static uint32_t dotMs = 0;
+    const int8_t saved = (!saveCommit && !gLivePending) ? 1 : 0;
+    if (!gResetPrompt && (saved != shownSaved || millis() - dotMs >= 500)) {  // repaint: screens may clear the corner
+      shownSaved = saved; dotMs = millis();
+      tft.fillCircle(312, 5, 3, saved ? C_GRN : C_ORG);
+    }
+  }
+  if (bmMode || kyMode) return;
 
   // Save progress bar — only redraws when pct changes (drawSaveProgress is self-throttled)
   if (ui.slotProgressShow) {
