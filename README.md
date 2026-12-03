@@ -34,7 +34,7 @@ Click the image to watch the video on YouTube.
 
 | Part | Details |
 |------|---------|
-| Microcontroller | RP2040 (Raspberry Pi Pico or equivalent) |
+| Microcontroller | Raspberry Pi Pico (RP2040) |
 | Screen | ILI9341, 320 × 240, SPI |
 | Pads | 16 × Cherry MX switches (2 rows of 8) |
 | Pots | CUT, RES, DECAY (and MIX on hardware version 2) |
@@ -73,6 +73,8 @@ Bottom row pads (steps 9-16 / FUNC select):
 
 A `.uf2` file is the firmware, ready to use. You do not need the Arduino IDE to install it. You copy it to the Pico, as you copy a file to a USB stick.
 
+> **Important:** The `.uf2` file is for the **Raspberry Pi Pico (RP2040)**. It does not work on a Pico 2 (RP2350). For a different RP2040 board, compile the firmware yourself (see [Compile the firmware](#compile-the-firmware-for-developers)).
+
 ### Step 1: Download the file
 
 1. Go to the [latest release](https://github.com/lonesoulsurfer/Acid_Drip_Bassline_and_Drum_Synth/releases/latest).
@@ -92,6 +94,13 @@ Use method A if you can reach the **BOOTSEL** button on the Pico. Use method B i
 4. Release the button. A drive with the name **RPI-RP2** opens on your computer.
 5. Drag the `.uf2` file onto the **RPI-RP2** drive.
 6. Wait about 5 seconds. The drive closes, the Pico restarts, and Acid Drip starts.
+
+Windows can show a message that the drive was not ejected correctly. You can ignore this message.
+
+If the **RPI-RP2** drive does not open:
+
+- Disconnect the USB cable and do the steps again. Push the button **before** you connect the cable.
+- Use a different USB cable. Some cables supply only power and do not send data.
 
 #### Method B: without the BOOTSEL button (Windows)
 
@@ -116,7 +125,7 @@ $tool = (Get-ChildItem "$base\hardware\rp2040" -Recurse -Filter uf2conv.py | Sor
 
 This is the same method that the Arduino IDE uses when you click **Upload**.
 
-> **Note:** Your saved patterns are at the end of the flash memory. A new `.uf2` file does not usually erase them. If your patterns are important to you, write them down before you install new firmware.
+> **Note:** Your session and your 4 save slots are at the end of the flash memory. A new `.uf2` file does not write to that area, so your saves stay. If a pattern is important to you, write it down before you install new firmware.
 
 ## Compile the firmware (for developers)
 
@@ -132,6 +141,22 @@ This is the same method that the Arduino IDE uses when you click **Upload**.
 5. Click **Upload**.
 
 ## How to play
+
+### First steps
+
+1. Connect USB power. Acid Drip starts on the ACID screen. Nothing plays.
+2. Push pads **1+2** together. The acid pattern plays. Push pads 1+2 again to stop it.
+3. Tap pads 1-16 to turn steps on and off.
+4. Turn **CUT**, **RES** and **DCY** to change the sound.
+5. Push pads **9+10** together for the drums. Push pads 1+2 to start the drums. Push pads 9+10 again to go back.
+6. Push pads **9+10+11** together for the next synth: ACID, then DRIFT, then KEYS.
+7. Push pads **7+8** together for FUNC mode. The bottom row selects a page (sound, riff, tempo and more). The top row selects a value.
+
+Acid Drip saves your session automatically. When the dot at the top right of the screen is green, you can disconnect the power. The next time you start Acid Drip, your session comes back.
+
+To start again from the beginning, hold pads **1+2** for 1 to 4 seconds, then release them. All engines reset. Your 4 save slots stay.
+
+### Manual and quick reference
 
 The [user manual](docs/MANUAL.md) tells you how to use the acid synth, DRIFT, KEYS, the beat machine, saving, FUNC mode, MIX EDIT and sync.
 
