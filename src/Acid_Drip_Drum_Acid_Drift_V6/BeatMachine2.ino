@@ -132,6 +132,8 @@ int8_t   bmRollEditR = 0;         // pad whose roll sound the pots edit
 bool     bmRollPotLock[3] = {true,true,true};
 uint8_t  bmRollPotRef[3]  = {0,0,0};
 bool     bmRollDirty = false;     // REC layer / sounds changed, not yet saved
+bool     bmRollBarsFull = true;   // ROLL bars: repaint labels + borders next time
+uint8_t  bmRollTileDirty = 0;     // ROLL tiles to repaint (bit t = tile t)
 uint32_t bmRollDirtyMs = 0;
 uint32_t bmHumanizeJitUs = 0;     // max late jitter (us) at the current HMNZ setting
 #define NUM_DRUMS 8
@@ -1440,15 +1442,19 @@ void bmUpdateControl(){
             uint8_t fn=i-8;
             if(fn==3){bmStoredChance=(bmStoredChance+32)%256;bmInfoDirty=true;bmVsDirty=true;}
             bmFuncSel=fn; bmPotLocked=true; bmPotPickup=(uint8_t)(analogRead(POT_CUT)>>2);
-            if(fn!=7){ bmRollHeld=0; bmRollRec=false; }   // leaving the ROLL page ends any roll and REC
+            if(fn!=7){ bmRollHeld=0; bmRollRec=false; } else bmRollBarsFull=true;   // leaving the ROLL page ends any roll and REC
             bmVsDirty=true; bmPadsDirty=true; bmBarsDirty=true; bmDStripDirty=true; bmInfoDirty=true;
           } else {
             if(bmFuncSel==7){
               // ROLL: pads 1-5 = KICK SNARE CLAP HAT TOM, pad 6 = ROLL/TAP.
               // Pads 7 (REC) and 8 (hold = CLEAR) are also the FUNC-exit
               // chord, so they act on release / by hold (below).
-              if(i<5){ bmRollPress(i); bmDStripDirty=true; bmBarsDirty=true; }
-              else if(i==5){ bmRollMode^=1; bmRollHeld=0; bmRollTouch(); bmVsDirty=true; bmDStripDirty=true; }
+              if(i<5){
+                const int8_t was=bmRollEditR;
+                bmRollPress(i);
+                if(was!=bmRollEditR){ bmRollTileDirty |= (1<<was)|(1<<i); bmBarsDirty=true; bmRollBarsFull=true; }
+              }
+              else if(i==5){ bmRollMode^=1; bmRollHeld=0; bmRollTouch(); bmVsValDirty=true; bmRollTileDirty |= (1<<5); }
             }
           }
         } else {
@@ -1641,11 +1647,11 @@ void bmUpdateControl(){
         if(i==BM_PAD_FUNC_A && bmFuncMode && bmFuncSel==7 && !bmPChord[i]){
           if((now-bmPDown[i])<400){                // pad 7: REC on / off
             bmRollRec=!bmRollRec; if(!bmRollRec) bmRollTouch();
-            bmVsDirty=true; bmDStripDirty=true;
+            bmVsValDirty=true; bmRollTileDirty |= (1<<6);
           }
         }
         // ROLL pads 1-5 let go: the roll stops (a tap still gets its one hit)
-        if(i<5 && (bmRollHeld & (1<<i))){ bmRollRelease(i); bmDStripDirty=true; }
+        if(i<5 && (bmRollHeld & (1<<i))) bmRollRelease(i);
         bmPChord[i]=false; bmPState[i]=false;
       }
     }
@@ -1670,7 +1676,7 @@ void bmUpdateControl(){
      && (now-bmPDown[BM_PAD_FUNC_B])>1000){
     bmPLong[BM_PAD_FUNC_B]=true; bmPChord[BM_PAD_FUNC_B]=true;
     for(uint8_t r=0;r<5;r++) bmRecLayer[r]=0;
-    bmRollTouch(); bmVsDirty=true; bmDStripDirty=true;
+    bmRollTouch(); bmVsValDirty=true;
   }
   // ROLL: save the REC layer / sounds 1.5 s after the last change
   if(bmRollDirty && !bmRollRec && (now-bmRollDirtyMs)>1500) bmRollSave();
@@ -2080,24 +2086,30 @@ void bmDrawBars(){
   tft.setTextSize(1);
 
   if(bmFuncMode&&bmFuncSel!=255){
-    tft.fillRect(0,BM_BAR_Y,36,BM_BAR_BH*3+BM_BAR_P*2,C_BG);
     if(bmFuncSel==7){
-      // ROLL: the roll sound of the last pad pressed
+      // ROLL: the roll sound of the last pad pressed. Labels and borders only
+      // when the drum changes (bmRollBarsFull); a pot move repaints just the
+      // bars and the numbers (opaque text) — repainting the labels flashed.
       const uint8_t r=(uint8_t)bmRollEditR; const byte d=bmRollVoice[r];
-      tft.fillRect(0,BM_BAR_Y,36,BM_BAR_BH*3+BM_BAR_P*2+2,C_BG);
-      tft.setTextColor(bmDrumCols[d]);
-      tft.setCursor(2,BM_BAR_Y+1);            tft.print("PCH");
-      tft.setCursor(2,BM_BAR_Y+BM_BAR_P+1);   tft.print("LEN");
-      tft.setCursor(2,BM_BAR_Y+BM_BAR_P*2+1); tft.print("VOL");
-      bmDrawBarBorders();
-      tft.fillRect(214,BM_BAR_Y,SW-214,BM_BAR_BH*3+BM_BAR_P*2+2,C_BG);
+      if(bmRollBarsFull){
+        bmRollBarsFull=false;
+        tft.fillRect(0,BM_BAR_Y,36,BM_BAR_BH*3+BM_BAR_P*2+2,C_BG);
+        tft.setTextColor(bmDrumCols[d]);
+        tft.setCursor(2,BM_BAR_Y+1);            tft.print("PCH");
+        tft.setCursor(2,BM_BAR_Y+BM_BAR_P+1);   tft.print("LEN");
+        tft.setCursor(2,BM_BAR_Y+BM_BAR_P*2+1); tft.print("VOL");
+        bmDrawBarBorders();
+        tft.fillRect(214,BM_BAR_Y,SW-214,BM_BAR_BH*3+BM_BAR_P*2+2,C_BG);
+      }
       bmDrawBarFill(BM_BAR_Y+1,           constrain((int)(bmRollPitch[r]*BM_FW)/255,0,BM_FW),BM_FW,C_YEL);
       bmDrawBarFill(BM_BAR_Y+BM_BAR_P+1,  constrain((int)(bmRollLen[r]  *BM_FW)/255,0,BM_FW),BM_FW,C_GRN);
       bmDrawBarFill(BM_BAR_Y+BM_BAR_P*2+1,constrain((int)(bmRollVol[r]  *BM_FW)/255,0,BM_FW),BM_FW,C_CYN);
-      tft.setTextColor(C_YEL); tft.setCursor(216,BM_BAR_Y+1);            tft.print(bmRollPitch[r]);
-      tft.setTextColor(C_GRN); tft.setCursor(216,BM_BAR_Y+BM_BAR_P+1);   tft.print(bmRollLen[r]);
-      tft.setTextColor(C_CYN); tft.setCursor(216,BM_BAR_Y+BM_BAR_P*2+1); tft.print(bmRollVol[r]);
+      char nb[5];
+      snprintf(nb,sizeof nb,"%-3u",(unsigned)bmRollPitch[r]); tft.setTextColor(C_YEL,C_BG); tft.setCursor(216,BM_BAR_Y+1);            tft.print(nb);
+      snprintf(nb,sizeof nb,"%-3u",(unsigned)bmRollLen[r]);   tft.setTextColor(C_GRN,C_BG); tft.setCursor(216,BM_BAR_Y+BM_BAR_P+1);   tft.print(nb);
+      snprintf(nb,sizeof nb,"%-3u",(unsigned)bmRollVol[r]);   tft.setTextColor(C_CYN,C_BG); tft.setCursor(216,BM_BAR_Y+BM_BAR_P*2+1); tft.print(nb);
     } else {
+    tft.fillRect(0,BM_BAR_Y,36,BM_BAR_BH*3+BM_BAR_P*2,C_BG);
     int cw=constrain((int)(bmRawCut*BM_FW)/1023,0,BM_FW);
     bmDrawBarFill(BM_BAR_Y+1,cw,BM_FW,bmFuncSel==7?C_DGR:(bmPotLocked?C_DGR:C_YEL));
     bmDrawBarFill(BM_BAR_Y+BM_BAR_P+1,0,BM_FW,C_BG);
@@ -2156,6 +2168,25 @@ void bmDrawBars(){
 //   Normal (not selected): dark blue bg, blue border, cyan text
 //   Selected drum:         red bg, red border, white text
 //   (mirrors how func labels go all-red when FUNC is active)
+// ROLL page tile t (= pad t+1). Lit: the drum the pots edit, and REC when on.
+// Drawn one tile at a time (bmRollTileDirty) so a tap does not repaint the
+// whole strip — that flashed.
+void bmDrawRollTile(byte t){
+  const int TW=BM_PAD_BW;
+  const char* lbls[8]={"KICK","SNAR","CLAP","HAT","TOM",bmRollMode?"TAP":"ROLL","REC","CLR"};
+  int bx=BM_PAD_SX+t*(BM_PAD_BW+BM_PAD_SP);
+  const bool drum = (t<5);
+  bool sel = drum ? (bmRollEditR==(int8_t)t) : (t==6 && bmRollRec);
+  uint16_t bg=sel?C_ORG:(drum?0x0800:0x000F);
+  uint16_t bd=sel?C_YEL:(drum?C_GRN:C_BLU);
+  uint16_t tx=sel?C_BG :(drum?C_GRN:C_CYN);
+  tft.fillRect(bx,BM_DS_Y,TW,BM_DS_H,bg);
+  tft.drawRect(bx,BM_DS_Y,TW,BM_DS_H,bd);
+  const char* lbl = lbls[t];
+  int fw=strlen(lbl)*6;
+  tft.setTextSize(1); tft.setTextColor(tx);
+  tft.setCursor(bx+(TW-fw)/2, BM_DS_Y+4); tft.print(lbl);
+}
 void bmDrawDrumStrip(){
   bmFillDrumBuffer();   // text-heavy strip
 
@@ -2165,22 +2196,8 @@ void bmDrawDrumStrip(){
   // ── ROLL selected: tiles column-aligned with the pads below, so
   //    tile N = pad N. Pads 1-5 = drums (lit while rolling), 6-8 = rate. ──
   if(bmFuncMode && bmFuncSel==7){
-    const char* lbls[8]={"KICK","SNAR","CLAP","HAT","TOM",bmRollMode?"TAP":"ROLL","REC","CLR"};
-    for(byte t=0;t<8;t++){
-      bmFillDrumBuffer();   // one tile (rects+text) per iteration — keep GP2 fed
-      int bx=BM_PAD_SX+t*(BM_PAD_BW+BM_PAD_SP);
-      const bool drum = (t<5);
-      bool sel = drum ? (((bmRollHeld>>t)&1) || bmRollEditR==(int8_t)t) : (t==6 && bmRollRec);
-      uint16_t bg=sel?C_ORG:(drum?0x0800:0x000F);
-      uint16_t bd=sel?C_YEL:(drum?C_GRN:C_BLU);
-      uint16_t tx=sel?C_BG :(drum?C_GRN:C_CYN);
-      tft.fillRect(bx,BM_DS_Y,TW,BM_DS_H,bg);
-      tft.drawRect(bx,BM_DS_Y,TW,BM_DS_H,bd);
-      const char* lbl = lbls[t];
-      int fw=strlen(lbl)*6;
-      tft.setTextColor(tx);
-      tft.setCursor(bx+(TW-fw)/2, BM_DS_Y+4); tft.print(lbl);
-    }
+    for(byte t=0;t<8;t++){ bmFillDrumBuffer(); bmDrawRollTile(t); }   // keep GP2 fed per tile
+    bmRollTileDirty=0;
     return;
   }
   for(byte d=0;d<NUM_DRUMS;d++){
@@ -2387,6 +2404,7 @@ void bmDoDraw(){
   if(bmPadsDirty)       {bmPadsDirty=false;  for(byte i=0;i<16;i++) bmDrawPadCell(i); bmDrawFuncLabels(); return;}
   if(bmDotsDirty)       {bmDotsDirty=false;  bmDrawSlotDots();  return;}
   if(bmDStripDirty)     {bmDStripDirty=false; bmDotsDirtyDrum=false; bmDrawDrumStrip(); return;}
+  if(bmRollTileDirty)   {if(bmFuncMode && bmFuncSel==7){ for(byte t=0;t<8;t++) if(bmRollTileDirty&(1<<t)) bmDrawRollTile(t); } bmRollTileDirty=0; return;}
   if(bmInfoDirty)       {bmInfoDirty=false;  bmDrawInfoBody(); return;}
   if(bmDrumsDirty)      {bmDrumsDirty=false; bmDrawDrumFlash();    return;}
 }
