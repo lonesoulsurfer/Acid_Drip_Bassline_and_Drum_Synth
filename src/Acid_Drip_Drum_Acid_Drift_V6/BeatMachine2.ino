@@ -25,9 +25,8 @@
  *   PTCH=global pitch  DRIV=drive/saturation  FILT=bipolar DJ filter
  *   CHNC=per-hit drop chance  HMNZ=velocity + timing humanize  SWNG=16th swing
  *   ACNT=accent, bipolar (centre flat, CW on-beat, CCW off-beat)
- *   FILL=fills: pads 1-4 OFF / every 4 / 8 / 16 bars, pads 5-8 HATS CLAP SNARE KIT
- *
- * FILL NOW:  pads 5+6 together — a 1-beat fill at the end of this bar
+ *   ROLL: pads 1-5 KICK SNARE CLAP HAT TOM — hold = roll, tap = one hit
+ *         pads 6-8 rate 1/16, 1/16 triplet, 1/32
  *
  * GET HERE:  pads 9+10 from any screen (9+10 again goes back)
  * SAVE/LOAD: hold pads 7+8, then tap/hold pads 3-6 (all engines together)
@@ -100,48 +99,26 @@ extern const uint8_t noisetable[64];
 bool bmAlarmStarted = false;
 bool bmPlayChanged = false;  // signals V4 to sync acid play state
 byte bmDrumPos  = 0;   // persistent drum pattern position (0-31)
-// ── Fill engine ──────────────────────────────────────────────────────
-// FILL v2 (Dec 2026). A fill plays over the last beat (4 steps) or 2 beats
-// (8 steps) before a bar line and lands on the "1" with kick + open hat.
-// Three ways to start one:
-//   TIMER  bmFillMode: every 4 / 8 / 16 bars (1 beat / 2 beats / 2 beats)
-//   CHAIN  while a pattern chain plays, the timer fill waits for the next
-//          chain change, so the fill leads into the new pattern
-//   MANUAL pads 5+6 on the drum screen: 1-beat fill at the end of this bar
-//          (or the next bar, if this bar's last beat has already started)
-// The pattern's kick and hats keep playing under the fill; everything drops
-// out for the last 2 steps so the landing hits. Each fill is a written phrase
-// (bmFillLib: 4 per type, random, never the same twice running); HMNZ moves
-// fill hits too.
-byte     bmFillMode = 0;   // 0=off  1=every 4 bars  2=every 8 bars  3=every 16 bars
-byte     bmFillType = 0;   // 0=HATS  1=CLAP  2=SNARE  3=KIT (tom descent -> snare)
-uint16_t bmAbsStep  = 0;   // free-running step counter (fill phase), resets on play
-bool     bmWasInFill = false;   // was the previous step inside a fill? (for landing)
-bool     bmFillActive  = false;   // a fill is playing
-uint8_t  bmFillPosCur  = 0;       // step within it
-uint8_t  bmFillLenCur  = 4;       // 4 or 8 steps
-uint8_t  bmFillVar     = 0;       // phrase 0-3 of the current type (bmFillLib)
-uint8_t  bmFillLastVar = 255;     // never the same variant twice running
-bool     bmFillManual  = false;   // pads 5+6: a fill is armed
-uint16_t bmStepsSinceFill = 0xFFFF;   // steps since the last fill ended (saturates)
-extern int16_t chainStepsLeft();  // main sketch: steps until the next chain change (this one included), 0 = no chain
-// Each fill type's LEAD voice (HATS=hihat CLAP=clap SNARE=snare KIT=tom) has its
-// own locked sound (bmFillPitch/Len/Vol — declared with the drum arrays below,
-// since they need NUM_DRUMS). Applied during the fill, restored after.
-uint8_t  bmFillTouched = 0;     // bitmask of voices given fill sound (need restore)
-// Density acceleration: schedule one 32nd-note in-between hit, fired from
-// bmUpdateControl. Same mechanism as the old double-time, but fill-only.
-bool     bmFillDblPending = false;
-uint32_t bmFillDblDueUs   = 0;
-byte     bmFillDblDrum     = 0;
-uint8_t  bmFillDblGain     = 0;   // final gain for the scheduled 32nd (vol already folded in)
+// ── ROLL (FUNC → pad 16, Dec 2026; replaces FILL) ─────────────────────
+// Pads 1-5 = KICK SNARE CLAP HAT TOM. Hold a pad: that drum repeats at the
+// rate set on pads 6-8 (1/16, 1/16 triplet, 1/32) until you let go. A short
+// tap = one hit on the next grid point, so tapping plays your own rhythm,
+// always in time. The roll grid is straight (no swing), anchored to the bar.
+// While a drum rolls, its own pattern hits stop; the other drums play on.
+// Full level from the first hit; held past 1 bar it rises a little more.
+// The rate is stored in bmFillMode (same byte in slots and the session).
+byte     bmFillMode = 0;   // ROLL rate: 0 = 1/16, 1 = 1/16 triplet, 2 = 1/32
+byte     bmFillType = 0;   // not used (kept: it is a byte in the saved slots)
+uint16_t bmAbsStep  = 0;   // free-running step counter (bar position), resets on play
+static const uint8_t bmRollVoice[5] = {0, 2, 6, 1, 4};   // pads 1-5: kick snare clap hat tom
+uint8_t  bmRollHeld = 0;          // bit r: pad r+1 is held on the ROLL page
+uint8_t  bmRollOne  = 0;          // bit r: pressed, still owes its first hit
+uint32_t bmRollLastT[5]  = {};    // ideal time of the last hit scheduled per pad
+uint32_t bmRollDownMs[5] = {};
+uint32_t bmRollAnchorT = 0;       // ideal time of the last even step: grid origin
+uint32_t bmRollStepT   = 0;       // ideal (unswung) start of the current step
+uint32_t bmRollI       = 0;       // step length (us)
 uint32_t bmHumanizeJitUs = 0;     // max late jitter (us) at the current HMNZ setting
-// Pot pickup for in-fill drum editing: on a target-drum switch all three
-// pots lock, each releasing only once physically moved (movement-gated),
-// so a returned-to drum keeps its own values until you touch a pot.
-int8_t   bmFillEditDrum = -1;
-bool     bmFillPotLock[3] = {true,true,true};   // 0=CUT/pitch 1=RES/len 2=DCY/vol
-uint8_t  bmFillPotRef[3]  = {0,0,0};            // pot position captured at lock
 #define NUM_DRUMS 8
 
 // ── CUSTOM pattern editing ────────────────────────────────────────────
@@ -280,11 +257,6 @@ byte bmDrumPitch[NUM_DRUMS];
 byte bmDrumLen[NUM_DRUMS];
 byte bmDrumVol[NUM_DRUMS];
 
-// Per-fill-voice params — each fill type's lead voice has its own locked sound,
-// independent of the pattern. Applied during a fill, restored on the next step.
-byte bmFillPitch[NUM_DRUMS];
-byte bmFillLen[NUM_DRUMS];
-byte bmFillVol[NUM_DRUMS];
 
 // Global params
 byte  bmStoredChance   = 128;   // CHANCE: 128=as-is, <128 thins hits, >128 adds ghost hits (live)
@@ -464,8 +436,8 @@ const char* bmBeatShort[16] = {
 const char*    bmDrumNames[NUM_DRUMS] = {"KICK","HIHAT","SNARE","RIM","TOM","BASS2","CLAP","OPENHAT"};
 const uint16_t bmDrumCols[NUM_DRUMS] = {C_RED,C_GRN,C_YEL,C_CYN,0xFC60,C_ORG,C_MGR,C_BLU};
 // FUNC slot 7 is now VOLS (drum volume presets) instead of ZOOM
-const char*    bmFuncNames[8] = {"PTCH","DRIV","FILT","CHNC","HMNZ","SWNG","ACNT","FILL"};
-const char*    bmFuncFullNames[8] = {"PITCH","DRIVE","FILTER","CHANCE","HUMANIZE","SWING","ACCENT","FILL"};
+const char*    bmFuncNames[8] = {"PTCH","DRIV","FILT","CHNC","HMNZ","SWNG","ACNT","ROLL"};
+const char*    bmFuncFullNames[8] = {"PITCH","DRIVE","FILTER","CHANCE","HUMANIZE","SWING","ACCENT","ROLL"};
 
 // ── Helpers ───────────────────────────────────────────────────────────
 float bmByteToTempo(byte b){
@@ -641,9 +613,6 @@ void bmResetDrumParams(){
     bmDrumLen[d]  =191;                 // 3/4 length
     bmDrumVol[d]  =bmDefDrumVol[d];     // per-drum kit balance (was a flat 191 —
                                         // the table was only ever used for fills)
-    bmFillPitch[d]=BM_DEF_DRUM_PITCH;   // fill voices start matching the pattern
-    bmFillLen[d]  =BM_DEF_DRUM_CROP;
-    bmFillVol[d]  =bmDefDrumVol[d];
   }
 }
 
@@ -671,7 +640,7 @@ void bmPatchApply(const BmPatch& p){
   bmStoredFilter=p.filter; bmApplyFilter();
   bmStoredChance=p.chance;
   bmStoredAccent=p.accent; bmStoredPitch=p.pitch;
-  bmFillMode=p.fillMode & 0x03; bmFillType=(p.fillType<=3)?p.fillType:0;
+  bmFillMode=p.fillMode & 0x03; if(bmFillMode>2) bmFillMode=0; bmFillType=(p.fillType<=3)?p.fillType:0;
   // p.fillMode's spare bit (BM_PATCH_PLAYING_BIT) carries whether drums were
   // playing at save time. Deliberately NOT applied here — see
   // bmPatchWasPlaying(), used only by loadAllFromSlot() (main sketch).
@@ -718,7 +687,7 @@ void bmSessionSet(const uint8_t* b){
   uint8_t i=0;
   bmStoredDrive=b[i++]; bmStoredFilter=b[i++]; bmStoredChance=b[i++];
   bmStoredAccent=b[i++]; bmStoredPitch=b[i++];
-  bmFillMode=b[i++] & 0x03; { uint8_t t=b[i++]; bmFillType=(t<=3)?t:0; }
+  bmFillMode=b[i++] & 0x03; if(bmFillMode>2) bmFillMode=0; { uint8_t t=b[i++]; bmFillType=(t<=3)?t:0; }
   bmStoredSwing=b[i++]; bmStoredHumanize=b[i++];
   for(byte d=0;d<NUM_DRUMS;d++){bmDrumPitch[d]=b[i++];bmDrumLen[d]=b[i++];bmDrumVol[d]=b[i++];}
   bmApplyFilter();
@@ -783,108 +752,44 @@ void bmLoadCustom(){
 
 // ── bmTriggerStep: called from acid advanceStep() ────────────────────
 // Triggers drums on acid step position (0-15) — perfectly locked, zero drift
-// ── FILL phrases (v3, Dec 2026) ──────────────────────────────────────
-// Each fill is a written 2-beat phrase (8 steps), not a roll. A 1-beat fill
-// plays the last 4 steps. 4 phrases per type, picked at random (never the
-// same one twice running). Per step: which voices hit, which are accented,
-// which are ghost notes, which get a 32nd in-between, and the tom pitch.
-// Voices (bits): K kick, H hat, S snare, R rim, T tom, B bass, C clap, O open hat.
-struct BmFillStep { uint8_t on, acc, gh, dbl, tom; };   // tom: 0 -, 1 high, 2 mid, 3 low
-enum : uint8_t { FK=0x01, FH=0x02, FS=0x04, FR=0x08, FT=0x10, FB=0x20, FC=0x40, FO=0x80 };
-#define FILL_PHRASES 4
-static const BmFillStep bmFillLib[4][FILL_PHRASES][8] = {
- { // HATS (hat, open hat, kick)
-  {{FK|FH,0,0,0,0},{FH,0,FH,0,0},{FH,0,0,0,0},{FO,0,0,0,0},{FK|FH,0,0,0,0},{FH,0,0,FH,0},{FH,FH,0,FH,0},{FO,FO,0,0,0}},   // open-hat build
-  {{FH,0,0,0,0},{FO,0,0,0,0},{FH,0,FH,0,0},{FO,0,0,0,0},{FH,0,0,0,0},{FO,0,0,0,0},{FH,0,0,FH,0},{FO,FO,0,0,0}},       // off-beat opens
-  {{FH,0,0,0,0},{0,0,0,0,0},{FH,0,0,FH,0},{0,0,0,0,0},{FH,0,0,FH,0},{FH,0,0,FH,0},{FO,FO,0,0,0},{0,0,0,0,0}},          // stutter, then a gap
-  {{FK|FH,0,0,0,0},{FH,0,FH,0,0},{FK,0,0,0,0},{FH,0,0,0,0},{FK|FO,0,0,0,0},{0,0,0,0,0},{FK|FH,FK,0,FH,0},{FO,FO,0,0,0}} // kick push
- },
- { // CLAP (clap, rim, kick)
-  {{FC,0,0,0,0},{0,0,0,0,0},{FR,0,0,0,0},{FR,0,FR,0,0},{FC,0,0,0,0},{FR,0,FR,0,0},{FC,FC,0,0,0},{FC,FC,0,0,0}},       // call and response
-  {{FC,0,0,0,0},{0,0,0,0,0},{0,0,0,0,0},{FC,0,0,0,0},{0,0,0,0,0},{0,0,0,0,0},{FC,FC,0,0,0},{0,0,0,0,0}},             // 3-3-2, space before the 1
-  {{FR,0,FR,0,0},{FR,0,FR,0,0},{FR,0,0,0,0},{FR,0,0,0,0},{FR,0,0,FR,0},{FR,0,0,FR,0},{FC,FC,0,0,0},{FC,FC,0,0,0}},   // rim roll into claps
-  {{FK,0,0,0,0},{FC,0,0,0,0},{FK,0,0,0,0},{FC,0,0,0,0},{FK,0,0,0,0},{FC,0,0,0,0},{FK|FC,FK|FC,0,0,0},{0,0,0,0,0}}     // kick / clap trade
- },
- { // SNARE (snare, kick)
-  {{FK,0,0,0,0},{FS,0,FS,0,0},{FS,0,0,0,0},{FK,0,0,0,0},{FS,0,FS,0,0},{FS,0,0,0,0},{FS,FS,0,FS,0},{FS,FS,0,0,0}},     // breakbeat
-  {{FS,0,0,0,0},{FS,0,FS,0,0},{FS,0,0,0,0},{FS,0,FS,0,0},{FS,FS,0,0,0},{FS,0,FS,0,0},{FS,FS,0,FS,0},{FS,FS,0,FS,0}},  // march with ghosts
-  {{FK,0,0,0,0},{0,0,0,0,0},{FS,0,0,0,0},{FK,0,0,0,0},{0,0,0,0,0},{FS,0,0,0,0},{FK|FS,FS,0,0,0},{FS,FS,0,FS,0}},      // kick / snare trade
-  {{FS,0,0,0,0},{0,0,0,0,0},{0,0,0,0,0},{FS,0,FS,0,0},{0,0,0,0,0},{0,0,0,0,0},{FS,0,0,FS,0},{FS,FS,0,FS,0}}           // drop out, then buzz
- },
- { // KIT (toms with pitch, snare, kick)
-  {{FT,0,0,0,1},{FT,0,0,0,1},{FT,0,0,0,2},{FT,0,0,0,2},{FT,0,0,0,3},{FT,0,0,0,3},{FS,FS,0,0,0},{FS,FS,0,FS,0}},       // toms down, snare
-  {{FT,0,0,0,1},{0,0,0,0,0},{FT,0,0,0,2},{FT,0,0,0,1},{FT,0,0,0,3},{0,0,0,0,0},{FT,FT,0,0,2},{FT,FT,0,0,3}},          // tom melody
-  {{FS,0,0,0,0},{FT,0,0,0,1},{FT,0,FT,0,1},{FS,0,0,0,0},{FT,0,0,0,2},{FT,0,FT,0,2},{FS,FS,0,0,0},{FT,FT,0,0,3}},      // snare / tom
-  {{FK|FT,0,0,0,3},{FT,0,0,0,3},{FT,0,0,0,2},{FK|FT,0,0,0,2},{FT,0,0,0,1},{FT,0,0,0,1},{FK|FT,FT,0,FT,1},{FS,FS,0,0,0}} // toms up, with kick
- }
-};
-uint8_t bmFillUsed = 0;   // voices the current phrase plays (the pattern mutes these under it)
-
-static void bmFillHit(byte d, uint16_t gain){
-  // Same humanize as pattern hits: timing via bmFireHit, level via HMNZ spread.
-  if(bmParamHumanize){
-    int g=(int)gain + (((int)rand((int)bmParamHumanize+1) - (int)(bmParamHumanize>>1)) * (int)gain) / 256;
-    gain=(uint16_t)constrain(g,20,255);
-  }
-  bmFireHit(d,(uint8_t)(gain>255?255:gain));
+// ── ROLL engine ──────────────────────────────────────────────────────
+static inline bool bmRollPage(){ return bmFuncMode && bmFuncSel==7 && !bmPatternEditMode; }
+static inline uint32_t bmRollDiv(){
+  const uint8_t r = (bmFillMode<=2) ? bmFillMode : 0;
+  return (r==0) ? bmRollI : (r==1) ? (bmRollI*2)/3 : bmRollI/2;
 }
-// Voices used by phrase bmFillVar of the current type, over the steps a
-// fill of length len plays (the last len steps).
-static uint8_t bmFillPhraseUsed(uint8_t len){
-  uint8_t m=0;
-  for(uint8_t i=8-len;i<8;i++) m |= bmFillLib[bmFillType&3][bmFillVar%FILL_PHRASES][i].on;
-  return m;
-}
-// One fill step (pos 0..len-1).
-void bmFireFill(uint8_t pos, uint8_t len){
-  const BmFillStep& st = bmFillLib[bmFillType&3][bmFillVar%FILL_PHRASES][(8-len)+pos];
-  if(!st.on) return;
-  const float p = (len>1) ? (float)pos/(float)(len-1) : 0.0f;              // 0..1
-  const uint16_t ramp = (uint16_t)(165 + (uint16_t)(65.0f*p));            // 165..230 across the fill
-  // The type's LEAD voice plays the FILL page sound (HATS hat, CLAP clap,
-  // SNARE snare, KIT tom); the other voices use the pattern's sound.
-  const byte lead = (bmFillType==0)?1 : (bmFillType==1)?6 : (bmFillType==2)?2 : 4;
-  for(byte d=0; d<NUM_DRUMS; d++){
-    const uint8_t bit = 1<<d;
-    if(!(st.on & bit)) continue;
-    uint16_t vel = (st.acc & bit) ? 255 : (st.gh & bit) ? (ramp*115)>>8 : ramp;
-    uint8_t vol;
-    if(d==lead){
-      float ffreq = bmPitchMult(bmStoredPitch)*bmPitchMult(bmFillPitch[d])
-                    * bmSampleRates[d] / (float)bmSampleCells[d];
-      if(d==4 && st.tom) ffreq *= (st.tom==1) ? 1.26f : (st.tom==3) ? 0.75f : 1.0f;   // high / mid / low tom
-      bmVoiceSetFreq(d, ffreq);
-      bmEnvM[d] = bmEnvMFor(bmFillLen[d]);
-      bmFillTouched |= bit;                                                  // restored after the fill
-      vol = bmFillVol[d];
-    } else {
-      vol = bmDrumVol[d];
+// Schedule roll hits on every grid point in [from, to) not already scheduled.
+void bmRollSchedule(uint32_t from, uint32_t to){
+  uint8_t act = bmRollOne | (bmRollPage() ? bmRollHeld : 0);
+  if(!act || !bmRollI || !bmPlaying) return;
+  const uint32_t D = bmRollDiv();
+  if(!D) return;
+  const uint32_t barMs = (bmRollI*16)/1000;
+  uint32_t k = ((int32_t)(from - bmRollAnchorT) <= 0) ? 0 : ((from - bmRollAnchorT) + D - 1) / D;
+  for(uint32_t t = bmRollAnchorT + k*D; (int32_t)(t - to) < 0; t += D){
+    for(uint8_t r=0; r<5; r++){
+      const uint8_t bit = 1<<r;
+      if(!(act & bit)) continue;
+      if((int32_t)(t - bmRollLastT[r]) <= 0) continue;           // already scheduled
+      const byte d = bmRollVoice[r];
+      uint16_t vel = 235;
+      if(bmRollHeld & bit){                                        // held past 1 bar: rises to 255 over the next bar
+        const uint32_t h = millis() - bmRollDownMs[r];
+        if(barMs && h > barMs){ uint32_t x = ((h - barMs) * 20) / barMs; vel += (x > 20) ? 20 : x; }
+      }
+      bmStartVoiceAt(d, (uint8_t)(((uint16_t)bmDrumVol[d]*vel)>>8), t);
+      bmRollLastT[r] = t;
+      if(bmRollOne & bit){ bmRollOne &= ~bit; if(!(bmRollHeld & bit) || !bmRollPage()) act &= ~bit; }
     }
-    bmLastVel=(uint8_t)(vel>255?255:vel);
-    bmFillHit(d, ((uint16_t)vol*vel)>>8);
-    if(st.dbl & bit)   // the in-between 32nd, half a step later, ~70% level
-      bmStartVoiceAt(d, (uint8_t)(((uint16_t)vol * ((vel*180)>>8))>>8), bmNowT() + seq.interval/2);
   }
 }
-
-// Should a fill start on this step? Returns its length (0 = no).
-static uint8_t bmFillStartLen(){
-  const uint8_t bar = (uint8_t)(bmAbsStep % 16);                  // step about to play
-  // MANUAL (pads 5+6): last beat of the bar
-  if(bmFillManual && bar == 12) return 4;
-  if(!bmFillMode) return 0;
-  const uint16_t period = (bmFillMode==1)?64 : (bmFillMode==2)?128 : 256;
-  const uint8_t  flen   = (bmFillMode==1)?4 : 8;
-  // CHAIN: once the timer is due, wait for the next chain change
-  const int16_t left = chainStepsLeft();
-  if(left > 0){
-    if(left == flen && (uint32_t)bmStepsSinceFill + flen >= period) return flen;
-    return 0;
-  }
-  // TIMER
-  if((bmAbsStep % period) == (uint16_t)(period - flen)) return flen;
-  return 0;
+// Pad r (0-4) pressed / released on the ROLL page.
+void bmRollPress(uint8_t r){
+  const uint8_t bit = 1<<r;
+  bmRollHeld |= bit; bmRollOne |= bit; bmRollDownMs[r] = millis();
+  bmRollSchedule(micros(), bmRollStepT + bmRollI);   // rest of the current step
 }
+void bmRollRelease(uint8_t r){ bmRollHeld &= ~(1<<r); }
 
 // =====================================================================
 // AUDIO EVENT QUEUE — the timing engine
@@ -1061,42 +966,23 @@ void bmFireDrumStep(){
   uint8_t drumStep = bmDrumPos % 32;
   bmDrumPos = (bmDrumPos + 1) % 32;
 
-  // FILL: start one? (see bmFillStartLen)
-  if(!bmFillActive){
-    const uint8_t fl = bmFillStartLen();
-    if(fl){
-      bmFillActive=true; bmFillPosCur=0; bmFillLenCur=fl; bmFillManual=false;
-      uint8_t nv; do { nv=(uint8_t)rand(FILL_PHRASES); } while(nv==bmFillLastVar);
-      bmFillVar=nv; bmFillLastVar=nv;
-      bmFillUsed=bmFillPhraseUsed(fl);
-    }
+  // ROLL: grid for this step, then this step's roll hits
+  {
+    const bool even = !(bmAbsStep & 1);
+    bmRollI = seq.interval;
+    if(even || !bmRollAnchorT) bmRollAnchorT = even ? bmNowT() : bmNowT() - bmRollI;
+    bmRollStepT = even ? bmRollAnchorT : bmRollAnchorT + bmRollI;
+    bmRollSchedule(bmRollStepT, bmRollStepT + bmRollI);
   }
-  const bool    inFill  = bmFillActive;
-  const uint8_t fillPos = bmFillPosCur;
-  bool     landing = (!inFill && bmWasInFill);   // first normal step after a fill = the "1"
-  bmWasInFill = inFill;
+  uint8_t keep = 0xFF;                           // a rolling drum's pattern hits stop
+  if(bmRollPage()) for(uint8_t r=0;r<5;r++) if(bmRollHeld & (1<<r)) keep &= ~(1<<bmRollVoice[r]);
   bmAbsStep++;
-  if(bmStepsSinceFill < 0xFFFF) bmStepsSinceFill++;
 
-  // Restore any voices the fill re-tuned, on the first normal step after it
-  if(!inFill && bmFillTouched){
-    for(byte d=0; d<NUM_DRUMS; d++) if(bmFillTouched & (1<<d)) bmApplyDrum(d);
-    bmFillTouched = 0;
-  }
-
-  // Under a fill the pattern keeps its kick and hats (not the hats on a HATS
-  // fill: the fill plays them); everything drops out for the last 2 steps.
-  uint8_t keep = 0xFF;
-  if(inFill){
-    bmFireFill(fillPos, bmFillLenCur);
-    keep = (fillPos >= bmFillLenCur-2) ? 0x00 : (uint8_t)((0x01|0x02|0x80) & ~bmFillUsed);   // kick + hats, unless the phrase plays them
-    if(++bmFillPosCur >= bmFillLenCur){ bmFillActive=false; bmStepsSinceFill=0; }
-  }
   // CHANCE split: below centre thins existing hits, above centre adds ghosts.
   uint8_t thinAmt  = (bmStoredChance<128) ? (uint8_t)(((uint16_t)(128-bmStoredChance)*255)/128) : 0;
   uint8_t ghostAmt = (bmStoredChance>128) ? (uint8_t)(((uint16_t)(bmStoredChance-128)*255)/127) : 0;
   for(byte s=0;s<NUM_DRUMS;s++){
-    if(!(keep & (1<<s))) continue;               // muted under a fill
+    if(!(keep & (1<<s))) continue;               // rolling: its pattern hits stop
     byte bb=bmBeatByte(bmParamBeat,s,drumStep/8);
     if(!bitRead(bb,7-(drumStep%8))){
       // GHOST: maybe add a soft hit on an empty WEAK step (off-16ths favored),
@@ -1161,16 +1047,6 @@ void bmFireDrumStep(){
     // so the kit drifts off the grid independently — humanized micro-timing.
     bmFireHit(s,g);
   }
-  // Landing resolve: a fill just ended → punch kick + open hat full on the
-  // "1" so the fill arrives instead of just stopping.
-  if(landing){
-    bmStartVoice(0, bmDrumVol[0]);
-    bmStartVoice(7, bmDrumVol[7]);   // open hat (applying it clears the choke: rings through)
-    if(bmFillType==3){  // KIT lands with an added clap — the house slam
-      bmStartVoice(6, bmDrumVol[6]);
-    }
-    bmDrumsDirty=true;
-  }
   bmStepNum=(uint16_t)drumStep*6;
   bmGridDirty=true;
 }
@@ -1207,8 +1083,8 @@ void bmTriggerStep(uint8_t step){
 extern bool kyClockNext(uint16_t* next);   // Keys.ino: global 16th clock, bar-aligned
 void bmStartDrums(){
   bmPlaying=true;
-  bmPulseNum=0;bmStepNum=0;bmDrumPos=0;bmAbsStep=0;bmFillTouched=0;bmWasInFill=false;bmFillDblPending=false;bmSwingPending=false;
-  bmFillActive=false;bmFillManual=false;bmStepsSinceFill=0xFFFF;
+  bmPulseNum=0;bmStepNum=0;bmDrumPos=0;bmAbsStep=0;bmSwingPending=false;
+  bmRollAnchorT=0; bmRollOne=0; for(uint8_t r=0;r<5;r++) bmRollLastT[r]=0;
   // Joining a clock that's already running (acid / DRIFT / KEYS playing):
   // start IN PHASE with the bar instead of from step 0 wherever we are, so
   // the kick lands on acid's "1". The global clock counts 16ths from the
@@ -1235,11 +1111,9 @@ void bmStopDrums(){
 // ── Full reset ────────────────────────────────────────────────────────
 void bmDoReset(){
   bmPlaying=false; bmPulseNum=0; bmStepNum=0; bmDrumPos=0; bmAbsStep=0;
-  bmFillMode=0; bmFillType=0; bmFillTouched=0;
-  bmWasInFill=false; bmFillDblPending=false;
-  bmFillActive=false; bmFillManual=false; bmStepsSinceFill=0xFFFF;
+  bmFillMode=0; bmFillType=0;
+  bmRollHeld=0; bmRollOne=0; bmRollAnchorT=0;
   for(byte _h=0;_h<NUM_DRUMS;_h++) bmHitPend[_h]=false;
-  bmFillEditDrum=-1;
   for(byte _i=0;_i<NUM_DRUMS;_i++) bmTriggered[_i]=false;
   bmStoredChance=128; bmStoredZoom=150; bmStoredRange=0;
   bmStoredSwing=0; bmSwingPending=false;
@@ -1311,7 +1185,7 @@ void bmUpdateControl(){
     // Clearing here means the next grab always re-locks, matching the
     // per-engine pot ownership the acid/DRIFT side now has.
     bmDrumEditPrev = 255;
-    bmFillEditDrum = -1;
+    bmRollHeld = 0;          // leaving the drum screen ends any roll
     return;
   }
 
@@ -1321,26 +1195,7 @@ void bmUpdateControl(){
   // ── Pots: always control the selected drum (bmDrumEditPad) ─────────────
   // Exception: in FUNC mode with a param selected, CUT adjusts that param.
   if(bmFuncMode && bmFuncSel==7){
-    // FILL slot: the three pots edit this fill type's LEAD voice sound —
-    // its own locked pitch/len/vol, independent of the pattern drum. Movement-
-    // gated. HATS=hihat CLAP=clap SNARE=snare KIT=tom.
-    byte d = (bmFillType==0)?1 : (bmFillType==1)?6 : (bmFillType==2)?2 : 4;   // hat/clap/snare/tom
-    if((int8_t)d != bmFillEditDrum){     // target switched → lock all pots
-      bmFillEditDrum = (int8_t)d;
-      bmFillPotLock[0]=bmFillPotLock[1]=bmFillPotLock[2]=true;
-      bmFillPotRef[0]=bmPotCut; bmFillPotRef[1]=bmPotRes; bmFillPotRef[2]=bmPotDcy;
-    }
-    bool ch=false;
-    // CUT → fill pitch
-    if(bmFillPotLock[0]){ if(abs((int)bmPotCut-(int)bmFillPotRef[0])>6) bmFillPotLock[0]=false; }
-    if(!bmFillPotLock[0] && abs((int)bmPotCut-(int)bmFillPitch[d])>2){bmFillPitch[d]=bmPotCut; ch=true;}
-    // RES → fill length
-    if(bmFillPotLock[1]){ if(abs((int)bmPotRes-(int)bmFillPotRef[1])>6) bmFillPotLock[1]=false; }
-    if(!bmFillPotLock[1] && abs((int)bmPotRes-(int)bmFillLen[d])>2){bmFillLen[d]=bmPotRes; ch=true;}
-    // DCY → fill volume
-    if(bmFillPotLock[2]){ if(abs((int)bmPotDcy-(int)bmFillPotRef[2])>6) bmFillPotLock[2]=false; }
-    if(!bmFillPotLock[2] && abs((int)bmPotDcy-(int)bmFillVol[d])>2){bmFillVol[d]=bmPotDcy; ch=true;}
-    if(ch) bmBarsDirty=true;   // only the pot bars show these (the strips above do not change: redrawing them flashed)
+    // ROLL page: the pots have no function here.
   } else if(bmFuncMode&&bmFuncSel!=255){
     if(bmPotLocked){int d=(int)bmPotCut-(int)bmPotPickup;if(d<-6||d>6){bmPotLocked=false;bmVsDirty=true;}}
     if(!bmPotLocked){
@@ -1464,19 +1319,6 @@ void bmUpdateControl(){
           bmInfoDirty=true;bmDotsDirty=true;bmPadsDirty=true;bmGridDirty=true;bmBarsDirty=true;
           continue;
         }
-        // MANUAL FILL: pads 5+6 together (not in FUNC or pattern edit, and not
-        // while 3 or 4 is down — that is the 3+4+5+6 clear-all forming).
-        // bmPChord eats both releases, so neither selects a pattern.
-        if(((i==4&&bmPState[5])||(i==5&&bmPState[4])) && !bmFuncMode && !bmPatternEditMode
-           && !bmPState[2] && !bmPState[3]){
-          bmPChord[4]=bmPChord[5]=true;
-          if(bmPlaying){
-            bmFillManual=true;
-            bmSlotOverlay=true;bmSlotOverlaySave=false;bmSlotOverlayEmpty=false;
-            bmSlotOverlaySlot=SLOT_OVL_FILL;bmSlotOverlayMs=now;
-          }
-          continue;
-        }
         // Play/stop chord: mark on press, act on release
         if((i==0&&bmPState[1])||(i==1&&bmPState[0])){bmPChord[0]=bmPChord[1]=true;continue;}
         if(bmPChord[i]) continue;
@@ -1489,7 +1331,6 @@ void bmUpdateControl(){
            (i==BM_PAD_FUNC_B&&bmPState[BM_PAD_FUNC_A]&&(now-bmPDown[BM_PAD_FUNC_A])<200))){
           bmPChord[BM_PAD_FUNC_A]=bmPChord[BM_PAD_FUNC_B]=true;
           bmFuncMode=!bmFuncMode; bmFuncSel=255;
-          bmFillEditDrum=-1;
           bmPotLocked=true;
           bmFullDirty=true; continue;
         }
@@ -1508,17 +1349,16 @@ void bmUpdateControl(){
             uint8_t fn=i-8;
             if(fn==3){bmStoredChance=(bmStoredChance+32)%256;bmInfoDirty=true;bmVsDirty=true;}
             bmFuncSel=fn; bmPotLocked=true; bmPotPickup=(uint8_t)(analogRead(POT_CUT)>>2);
-            bmFillEditDrum=-1;   // force fill pots to re-lock on (re-)entry
+            if(fn!=7) bmRollHeld=0;   // leaving the ROLL page ends any roll
             bmVsDirty=true; bmPadsDirty=true; bmBarsDirty=true; bmDStripDirty=true; bmInfoDirty=true;
           } else {
             if(bmFuncSel==7){
-              // Pads 1-4: fill frequency  OFF / 1 BAR / 2 BAR / 4 BAR
-              // Pads 5-8: fill type       HATS / CLAP / SNARE / KIT
-              // Pads 7+8 are also the FUNC-exit chord, so SNARE/KIT act on
-              // release (below) — a press here would beat the chord.
-              if(i<4) bmFillMode = i;                              // freq
-              else if(i!=BM_PAD_FUNC_A && i!=BM_PAD_FUNC_B) bmFillType = i-4;  // HATS/CLAP
-              bmVsDirty=true; bmBarsDirty=true; bmDStripDirty=true; bmInfoDirty=true;
+              // ROLL: pads 1-5 = KICK SNARE CLAP HAT TOM (hold = roll, tap = one hit)
+              //       pads 6-8 = rate 1/16, 1/16T, 1/32
+              // Pads 7+8 are also the FUNC-exit chord, so their rates are set
+              // on release (below) — a press here would beat the chord.
+              if(i<5){ bmRollPress(i); bmDStripDirty=true; }
+              else if(i==5){ bmFillMode=0; bmVsDirty=true; bmDStripDirty=true; bmInfoDirty=true; }
             }
           }
         } else {
@@ -1704,16 +1544,18 @@ void bmUpdateControl(){
           }
           bmBarsDirty=true; bmPadsDirty=true;
         }
-        // FILL slot: SNARE/KIT tiles (pads 7/8) act on release so the
+        // ROLL rates on pads 7/8 (1/16T, 1/32) act on release so the
         // FUNC-exit chord takes priority. Apply only on a short solo tap
         // with no chord — if the chord fired, bmPChord[i] is set and func
         // has already toggled, so this is skipped.
         if((i==BM_PAD_FUNC_A||i==BM_PAD_FUNC_B) && bmFuncMode && bmFuncSel==7 && !bmPChord[i]){
           if((now-bmPDown[i])<400){
-            bmFillType = i-4;
-            bmVsDirty=true; bmBarsDirty=true; bmDStripDirty=true; bmInfoDirty=true;
+            bmFillMode = i-5;
+            bmVsDirty=true; bmDStripDirty=true; bmInfoDirty=true;
           }
         }
+        // ROLL pads 1-5 let go: the roll stops (a tap still gets its one hit)
+        if(i<5 && (bmRollHeld & (1<<i))){ bmRollRelease(i); bmDStripDirty=true; }
         bmPChord[i]=false; bmPState[i]=false;
       }
     }
@@ -1877,10 +1719,9 @@ void bmDrawFuncValue(){
              else if(a<-2){tft.print("OFF ");tft.print((-a)*100/128);tft.print("%");}
              else tft.print("FLAT"); }break;
     case 7:{
-        const char* fm[4]={"OFF","4 BAR","8 BAR","16 BAR"};
-        const char* ft[4]={"HATS","CLAP","SNARE","KIT"};
-        tft.print(fm[bmFillMode]);
-        if(bmFillMode){ tft.setTextColor(C_CYN); tft.print("  "); tft.print(ft[bmFillType]); }
+        const char* rt[3]={"1/16","1/16 TRIPLET","1/32"};
+        tft.print(rt[bmFillMode<=2?bmFillMode:0]);
+        tft.setTextColor(C_CYN); tft.print("  HOLD 1-5 TO ROLL");
       }break;
   }
 }
@@ -1938,11 +1779,6 @@ void bmDrawValStrip(){
     tft.setTextColor(C_CYN); tft.setCursor(156,cy);
     tft.print("V:"); tft.print(bmDrumVol[d]);
     // Fill indicator
-    if(bmFillMode){
-      const char* fmS[4]={"","F4","F8","F16"};
-      tft.setTextColor(C_MGR); tft.setCursor(196,cy);
-      tft.print(fmS[bmFillMode]);
-    }
     // BPM — right
     tft.setTextColor(C_WHT);
     tft.setCursor(220,cy); tft.print((int)bmStoredTempo); tft.print("BPM");
@@ -1988,11 +1824,6 @@ void bmDrawSlotOverlay(){
     tft.fillRect(0,BM_VS_Y,SW,BM_VS_H,C_BG); tft.drawRect(0,BM_VS_Y,SW,BM_VS_H,C_DGR);
     tft.setTextColor(C_DGR); tft.setCursor(4,BM_VS_Y+6);
     tft.print("NOTHING TO UNDO");
-  } else if(bmSlotOverlaySlot==SLOT_OVL_FILL){
-    tft.fillRect(0,BM_VS_Y,SW,BM_VS_H,0x2800); tft.drawRect(0,BM_VS_Y,SW,BM_VS_H,C_ORG);
-    tft.setTextSize(2); tft.setTextColor(C_ORG);
-    tft.setCursor((SW-48)/2,BM_VS_Y+3); tft.print("FILL");
-    tft.setTextSize(1);
   } else if(bmSlotOverlaySlot==SLOT_OVL_UNDO){
     tft.fillRect(0,BM_VS_Y,SW,BM_VS_H,0x0008); tft.drawRect(0,BM_VS_Y,SW,BM_VS_H,C_CYN);
     tft.setTextSize(2); tft.setTextColor(C_CYN);
@@ -2150,25 +1981,8 @@ void bmDrawBars(){
   if(bmFuncMode&&bmFuncSel!=255){
     tft.fillRect(0,BM_BAR_Y,36,BM_BAR_BH*3+BM_BAR_P*2,C_BG);
     if(bmFuncSel==7){
-      // FILL: show the fill voice's own (locked) PCH/LEN/VOL
-      byte d = (bmFillType==0)?1 : (bmFillType==1)?6 : (bmFillType==2)?2 : 4;   // hat/clap/snare/tom
-      uint16_t dc=bmDrumCols[d];
-      tft.fillRect(0,BM_BAR_Y,36,BM_BAR_BH*3+BM_BAR_P*2+2,C_BG);
-      tft.setTextColor(dc);
-      tft.setCursor(2,BM_BAR_Y+1);            tft.print("PCH");
-      tft.setCursor(2,BM_BAR_Y+BM_BAR_P+1);   tft.print("LEN");
-      tft.setCursor(2,BM_BAR_Y+BM_BAR_P*2+1); tft.print("VOL");
-      bmDrawBarBorders();
-      tft.fillRect(214,BM_BAR_Y,SW-214,BM_BAR_BH*3+BM_BAR_P*2+2,C_BG);
-      int pw=constrain((int)(bmFillPitch[d]*BM_FW)/255,0,BM_FW);
-      int lw=constrain((int)(bmFillLen[d]  *BM_FW)/255,0,BM_FW);
-      int vw=constrain((int)(bmFillVol[d]  *BM_FW)/255,0,BM_FW);
-      bmDrawBarFill(BM_BAR_Y+1,           pw,BM_FW,C_YEL);
-      bmDrawBarFill(BM_BAR_Y+BM_BAR_P+1,  lw,BM_FW,C_GRN);
-      bmDrawBarFill(BM_BAR_Y+BM_BAR_P*2+1,vw,BM_FW,C_CYN);
-      tft.setTextColor(C_YEL); tft.setCursor(216,BM_BAR_Y+1);            tft.print(bmFillPitch[d]);
-      tft.setTextColor(C_GRN); tft.setCursor(216,BM_BAR_Y+BM_BAR_P+1);   tft.print(bmFillLen[d]);
-      tft.setTextColor(C_CYN); tft.setCursor(216,BM_BAR_Y+BM_BAR_P*2+1); tft.print(bmFillVol[d]);
+      // ROLL: the pots do nothing here — empty bars
+      tft.fillRect(0,BM_BAR_Y,SW,BM_BAR_BH*3+BM_BAR_P*2+2,C_BG);
     } else {
     int cw=constrain((int)(bmRawCut*BM_FW)/1023,0,BM_FW);
     bmDrawBarFill(BM_BAR_Y+1,cw,BM_FW,bmFuncSel==7?C_DGR:(bmPotLocked?C_DGR:C_YEL));
@@ -2234,21 +2048,21 @@ void bmDrawDrumStrip(){
   tft.fillRect(0,BM_DS_Y,SW,BM_DS_H,C_BG);
   const int TW=BM_PAD_BW;   // same width as pad cells
   tft.setTextSize(1);
-  // ── FILL selected: tiles column-aligned with the pads below, so
-  //    tile N = pad N. Pads 1-4 = frequency, pads 5-8 = type. ──
+  // ── ROLL selected: tiles column-aligned with the pads below, so
+  //    tile N = pad N. Pads 1-5 = drums (lit while rolling), 6-8 = rate. ──
   if(bmFuncMode && bmFuncSel==7){
-    const char* freqLbl[4]={"OFF","4BR","8BR","16BR"};
-    const char* typeLbl[4]={"HATS","CLAP","SNAR","KIT"};
+    const char* lbls[8]={"KICK","SNAR","CLAP","HAT","TOM","1/16","16T","1/32"};
     for(byte t=0;t<8;t++){
       bmFillDrumBuffer();   // one tile (rects+text) per iteration — keep GP2 fed
       int bx=BM_PAD_SX+t*(BM_PAD_BW+BM_PAD_SP);
-      bool sel = (t<4) ? (bmFillMode==t) : (bmFillMode && bmFillType==(t-4));
-      uint16_t bg=sel?C_ORG:(t<4?0x000F:0x0800);
-      uint16_t bd=sel?C_YEL:(t<4?C_BLU:C_GRN);
-      uint16_t tx=sel?C_BG :(t<4?C_CYN:C_GRN);
+      const bool drum = (t<5);
+      bool sel = drum ? ((bmRollHeld>>t)&1) : (bmFillMode==(uint8_t)(t-5));
+      uint16_t bg=sel?C_ORG:(drum?0x0800:0x000F);
+      uint16_t bd=sel?C_YEL:(drum?C_GRN:C_BLU);
+      uint16_t tx=sel?C_BG :(drum?C_GRN:C_CYN);
       tft.fillRect(bx,BM_DS_Y,TW,BM_DS_H,bg);
       tft.drawRect(bx,BM_DS_Y,TW,BM_DS_H,bd);
-      const char* lbl = (t<4)?freqLbl[t]:typeLbl[t-4];
+      const char* lbl = lbls[t];
       int fw=strlen(lbl)*6;
       tft.setTextColor(tx);
       tft.setCursor(bx+(TW-fw)/2, BM_DS_Y+4); tft.print(lbl);
