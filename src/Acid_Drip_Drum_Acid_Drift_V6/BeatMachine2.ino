@@ -110,8 +110,9 @@ byte bmDrumPos  = 0;   // persistent drum pattern position (0-31)
 //   MANUAL pads 5+6 on the drum screen: 1-beat fill at the end of this bar
 //          (or the next bar, if this bar's last beat has already started)
 // The pattern's kick and hats keep playing under the fill; everything drops
-// out for the last 2 steps so the landing hits. 3 variants per type, picked
-// at random (never the same one twice running); HMNZ moves fill hits too.
+// out for the last 2 steps so the landing hits. Each fill is a written phrase
+// (bmFillLib: 4 per type, random, never the same twice running); HMNZ moves
+// fill hits too.
 byte     bmFillMode = 0;   // 0=off  1=every 4 bars  2=every 8 bars  3=every 16 bars
 byte     bmFillType = 0;   // 0=HATS  1=CLAP  2=SNARE  3=KIT (tom descent -> snare)
 uint16_t bmAbsStep  = 0;   // free-running step counter (fill phase), resets on play
@@ -119,7 +120,7 @@ bool     bmWasInFill = false;   // was the previous step inside a fill? (for lan
 bool     bmFillActive  = false;   // a fill is playing
 uint8_t  bmFillPosCur  = 0;       // step within it
 uint8_t  bmFillLenCur  = 4;       // 4 or 8 steps
-uint8_t  bmFillVar     = 0;       // variant 0-2 of the current type
+uint8_t  bmFillVar     = 0;       // phrase 0-3 of the current type (bmFillLib)
 uint8_t  bmFillLastVar = 255;     // never the same variant twice running
 bool     bmFillManual  = false;   // pads 5+6: a fill is armed
 uint16_t bmStepsSinceFill = 0xFFFF;   // steps since the last fill ended (saturates)
@@ -782,20 +783,43 @@ void bmLoadCustom(){
 
 // ── bmTriggerStep: called from acid advanceStep() ────────────────────
 // Triggers drums on acid step position (0-15) — perfectly locked, zero drift
-// ── bmFireFill: one fill step (pos 0..len-1) ─────────────────────────
-// Velocity ramps up across the fill. Each type has 3 variants:
-//   HATS  0 closed 16ths, open hat on the last 2, 32nd buzz at the end
-//         1 8ths, then 16ths for the second half, open hat on the last step
-//         2 16ths with a 32nd roll over the whole second half
-//   CLAP  0 claps on every 16th
-//         1 8ths, then 16ths for the second half
-//         2 three-against-four (every 3rd step) + the last step
-//   SNARE 0 sparse start, then a rush with a 32nd buzz at the end
-//         1 every 16th, 32nd roll over the second half
-//         2 8ths with soft ghost notes between, 32nds on the last 2
-//   KIT   0 descending toms with rim ghosts, snare buzz on the tail
-//         1 descending toms every 16th, snare on the last 2 (32nds)
-//         2 tom / snare alternating, toms descending
+// ── FILL phrases (v3, Dec 2026) ──────────────────────────────────────
+// Each fill is a written 2-beat phrase (8 steps), not a roll. A 1-beat fill
+// plays the last 4 steps. 4 phrases per type, picked at random (never the
+// same one twice running). Per step: which voices hit, which are accented,
+// which are ghost notes, which get a 32nd in-between, and the tom pitch.
+// Voices (bits): K kick, H hat, S snare, R rim, T tom, B bass, C clap, O open hat.
+struct BmFillStep { uint8_t on, acc, gh, dbl, tom; };   // tom: 0 -, 1 high, 2 mid, 3 low
+enum : uint8_t { FK=0x01, FH=0x02, FS=0x04, FR=0x08, FT=0x10, FB=0x20, FC=0x40, FO=0x80 };
+#define FILL_PHRASES 4
+static const BmFillStep bmFillLib[4][FILL_PHRASES][8] = {
+ { // HATS (hat, open hat, kick)
+  {{FK|FH,0,0,0,0},{FH,0,FH,0,0},{FH,0,0,0,0},{FO,0,0,0,0},{FK|FH,0,0,0,0},{FH,0,0,FH,0},{FH,FH,0,FH,0},{FO,FO,0,0,0}},   // open-hat build
+  {{FH,0,0,0,0},{FO,0,0,0,0},{FH,0,FH,0,0},{FO,0,0,0,0},{FH,0,0,0,0},{FO,0,0,0,0},{FH,0,0,FH,0},{FO,FO,0,0,0}},       // off-beat opens
+  {{FH,0,0,0,0},{0,0,0,0,0},{FH,0,0,FH,0},{0,0,0,0,0},{FH,0,0,FH,0},{FH,0,0,FH,0},{FO,FO,0,0,0},{0,0,0,0,0}},          // stutter, then a gap
+  {{FK|FH,0,0,0,0},{FH,0,FH,0,0},{FK,0,0,0,0},{FH,0,0,0,0},{FK|FO,0,0,0,0},{0,0,0,0,0},{FK|FH,FK,0,FH,0},{FO,FO,0,0,0}} // kick push
+ },
+ { // CLAP (clap, rim, kick)
+  {{FC,0,0,0,0},{0,0,0,0,0},{FR,0,0,0,0},{FR,0,FR,0,0},{FC,0,0,0,0},{FR,0,FR,0,0},{FC,FC,0,0,0},{FC,FC,0,0,0}},       // call and response
+  {{FC,0,0,0,0},{0,0,0,0,0},{0,0,0,0,0},{FC,0,0,0,0},{0,0,0,0,0},{0,0,0,0,0},{FC,FC,0,0,0},{0,0,0,0,0}},             // 3-3-2, space before the 1
+  {{FR,0,FR,0,0},{FR,0,FR,0,0},{FR,0,0,0,0},{FR,0,0,0,0},{FR,0,0,FR,0},{FR,0,0,FR,0},{FC,FC,0,0,0},{FC,FC,0,0,0}},   // rim roll into claps
+  {{FK,0,0,0,0},{FC,0,0,0,0},{FK,0,0,0,0},{FC,0,0,0,0},{FK,0,0,0,0},{FC,0,0,0,0},{FK|FC,FK|FC,0,0,0},{0,0,0,0,0}}     // kick / clap trade
+ },
+ { // SNARE (snare, kick)
+  {{FK,0,0,0,0},{FS,0,FS,0,0},{FS,0,0,0,0},{FK,0,0,0,0},{FS,0,FS,0,0},{FS,0,0,0,0},{FS,FS,0,FS,0},{FS,FS,0,0,0}},     // breakbeat
+  {{FS,0,0,0,0},{FS,0,FS,0,0},{FS,0,0,0,0},{FS,0,FS,0,0},{FS,FS,0,0,0},{FS,0,FS,0,0},{FS,FS,0,FS,0},{FS,FS,0,FS,0}},  // march with ghosts
+  {{FK,0,0,0,0},{0,0,0,0,0},{FS,0,0,0,0},{FK,0,0,0,0},{0,0,0,0,0},{FS,0,0,0,0},{FK|FS,FS,0,0,0},{FS,FS,0,FS,0}},      // kick / snare trade
+  {{FS,0,0,0,0},{0,0,0,0,0},{0,0,0,0,0},{FS,0,FS,0,0},{0,0,0,0,0},{0,0,0,0,0},{FS,0,0,FS,0},{FS,FS,0,FS,0}}           // drop out, then buzz
+ },
+ { // KIT (toms with pitch, snare, kick)
+  {{FT,0,0,0,1},{FT,0,0,0,1},{FT,0,0,0,2},{FT,0,0,0,2},{FT,0,0,0,3},{FT,0,0,0,3},{FS,FS,0,0,0},{FS,FS,0,FS,0}},       // toms down, snare
+  {{FT,0,0,0,1},{0,0,0,0,0},{FT,0,0,0,2},{FT,0,0,0,1},{FT,0,0,0,3},{0,0,0,0,0},{FT,FT,0,0,2},{FT,FT,0,0,3}},          // tom melody
+  {{FS,0,0,0,0},{FT,0,0,0,1},{FT,0,FT,0,1},{FS,0,0,0,0},{FT,0,0,0,2},{FT,0,FT,0,2},{FS,FS,0,0,0},{FT,FT,0,0,3}},      // snare / tom
+  {{FK|FT,0,0,0,3},{FT,0,0,0,3},{FT,0,0,0,2},{FK|FT,0,0,0,2},{FT,0,0,0,1},{FT,0,0,0,1},{FK|FT,FT,0,FT,1},{FS,FS,0,0,0}} // toms up, with kick
+ }
+};
+uint8_t bmFillUsed = 0;   // voices the current phrase plays (the pattern mutes these under it)
+
 static void bmFillHit(byte d, uint16_t gain){
   // Same humanize as pattern hits: timing via bmFireHit, level via HMNZ spread.
   if(bmParamHumanize){
@@ -804,70 +828,42 @@ static void bmFillHit(byte d, uint16_t gain){
   }
   bmFireHit(d,(uint8_t)(gain>255?255:gain));
 }
+// Voices used by phrase bmFillVar of the current type, over the steps a
+// fill of length len plays (the last len steps).
+static uint8_t bmFillPhraseUsed(uint8_t len){
+  uint8_t m=0;
+  for(uint8_t i=8-len;i<8;i++) m |= bmFillLib[bmFillType&3][bmFillVar%FILL_PHRASES][i].on;
+  return m;
+}
+// One fill step (pos 0..len-1).
 void bmFireFill(uint8_t pos, uint8_t len){
-  const uint8_t type = bmFillType;                 // 0=HATS 1=CLAP 2=SNARE 3=KIT
-  const uint8_t v    = bmFillVar;
-  const float   p    = (len>1) ? (float)pos/(float)(len-1) : 0.0f;    // 0..1
-  const bool    half2 = pos >= len/2;              // second half of the fill
-  const bool    last2 = pos >= len-2;
-  const bool    odd   = pos & 1;
-
-  byte d; bool play=true, bend=false, dbl=false; uint8_t velScale=255;
-  switch(type){
-    case 0:   // HATS
-      d = 1;
-      if(v==0){ if(last2) d=7; dbl = pos >= len - (len/4<1?1:len/4); }
-      else if(v==1){ play = half2 || !odd; if(pos==len-1) d=7; }
-      else { dbl = half2 && !(pos==len-1); if(pos==len-1) d=7; }
-      break;
-    case 1:   // CLAP (no 32nds: a clap is too long, it smears)
-      d = 6;
-      if(v==1) play = half2 || !odd;
-      else if(v==2) play = (pos%3==0) || pos==len-1;
-      break;
-    case 2:   // SNARE
-      d = 2;
-      if(v==0){ play = !((pos < len/3) && odd); dbl = pos >= len - (len/4<1?1:len/4); }
-      else if(v==1){ dbl = half2; }
-      else { if(odd && !last2) velScale=110; dbl = last2; }
-      break;
-    default:  // KIT
-      if(v==0){
-        if(pos < (uint8_t)((len*7)/10)){ if(odd){ d=3; velScale=160; } else { d=4; bend=true; } }
-        else { d=2; dbl = pos >= len - (len/4<1?1:len/4); }
-      } else if(v==1){
-        if(!last2){ d=4; bend=true; } else { d=2; dbl=true; }
-      } else {
-        if(odd){ d=2; velScale=200; } else { d=4; bend=true; }
-        if(pos==len-1){ d=2; dbl=true; }
-      }
-      break;
-  }
-  if(!play) return;
-
-  uint16_t vel = (uint16_t)(150 + (uint16_t)(105.0f*p));          // 150..255 across the fill
-  vel = (vel * velScale) >> 8;
-
-  // The type's LEAD voice plays the locked fill sound (FILL page pots);
-  // the other voices (open hat, rim, KIT's snare) use the pattern's sound.
-  const byte lead = (type==0)?1 : (type==1)?6 : (type==2)?2 : 4;
-  uint8_t vol;
-  if(d==lead){
-    float ffreq = bmPitchMult(bmStoredPitch)*bmPitchMult(bmFillPitch[d])
-                  * bmSampleRates[d] / (float)bmSampleCells[d];
-    if(bend) ffreq *= (1.0f - 0.45f*p);                           // toms descend
-    bmVoiceSetFreq(d, ffreq);
-    bmEnvM[d] = bmEnvMFor(bmFillLen[d]);
-    bmFillTouched |= (1<<d);                                      // restored after the fill
-    vol = bmFillVol[d];
-  } else {
-    vol = bmDrumVol[d];
-  }
-  bmLastVel=(uint8_t)vel;
-  bmFillHit(d, ((uint16_t)vol*vel)>>8);
-  if(dbl){
-    // the in-between 32nd, half a step later, ~75% level
-    bmStartVoiceAt(d, (uint8_t)(((uint16_t)vol * ((vel*3)>>2))>>8), bmNowT() + seq.interval/2);
+  const BmFillStep& st = bmFillLib[bmFillType&3][bmFillVar%FILL_PHRASES][(8-len)+pos];
+  if(!st.on) return;
+  const float p = (len>1) ? (float)pos/(float)(len-1) : 0.0f;              // 0..1
+  const uint16_t ramp = (uint16_t)(165 + (uint16_t)(65.0f*p));            // 165..230 across the fill
+  // The type's LEAD voice plays the FILL page sound (HATS hat, CLAP clap,
+  // SNARE snare, KIT tom); the other voices use the pattern's sound.
+  const byte lead = (bmFillType==0)?1 : (bmFillType==1)?6 : (bmFillType==2)?2 : 4;
+  for(byte d=0; d<NUM_DRUMS; d++){
+    const uint8_t bit = 1<<d;
+    if(!(st.on & bit)) continue;
+    uint16_t vel = (st.acc & bit) ? 255 : (st.gh & bit) ? (ramp*115)>>8 : ramp;
+    uint8_t vol;
+    if(d==lead){
+      float ffreq = bmPitchMult(bmStoredPitch)*bmPitchMult(bmFillPitch[d])
+                    * bmSampleRates[d] / (float)bmSampleCells[d];
+      if(d==4 && st.tom) ffreq *= (st.tom==1) ? 1.26f : (st.tom==3) ? 0.75f : 1.0f;   // high / mid / low tom
+      bmVoiceSetFreq(d, ffreq);
+      bmEnvM[d] = bmEnvMFor(bmFillLen[d]);
+      bmFillTouched |= bit;                                                  // restored after the fill
+      vol = bmFillVol[d];
+    } else {
+      vol = bmDrumVol[d];
+    }
+    bmLastVel=(uint8_t)(vel>255?255:vel);
+    bmFillHit(d, ((uint16_t)vol*vel)>>8);
+    if(st.dbl & bit)   // the in-between 32nd, half a step later, ~70% level
+      bmStartVoiceAt(d, (uint8_t)(((uint16_t)vol * ((vel*180)>>8))>>8), bmNowT() + seq.interval/2);
   }
 }
 
@@ -1070,8 +1066,9 @@ void bmFireDrumStep(){
     const uint8_t fl = bmFillStartLen();
     if(fl){
       bmFillActive=true; bmFillPosCur=0; bmFillLenCur=fl; bmFillManual=false;
-      uint8_t nv; do { nv=(uint8_t)rand(3); } while(nv==bmFillLastVar);
+      uint8_t nv; do { nv=(uint8_t)rand(FILL_PHRASES); } while(nv==bmFillLastVar);
       bmFillVar=nv; bmFillLastVar=nv;
+      bmFillUsed=bmFillPhraseUsed(fl);
     }
   }
   const bool    inFill  = bmFillActive;
@@ -1092,7 +1089,7 @@ void bmFireDrumStep(){
   uint8_t keep = 0xFF;
   if(inFill){
     bmFireFill(fillPos, bmFillLenCur);
-    keep = (fillPos >= bmFillLenCur-2) ? 0x00 : (bmFillType==0) ? 0x01 : (0x01|0x02|0x80);
+    keep = (fillPos >= bmFillLenCur-2) ? 0x00 : (uint8_t)((0x01|0x02|0x80) & ~bmFillUsed);   // kick + hats, unless the phrase plays them
     if(++bmFillPosCur >= bmFillLenCur){ bmFillActive=false; bmStepsSinceFill=0; }
   }
   // CHANCE split: below centre thins existing hits, above centre adds ghosts.
@@ -1343,7 +1340,7 @@ void bmUpdateControl(){
     // DCY → fill volume
     if(bmFillPotLock[2]){ if(abs((int)bmPotDcy-(int)bmFillPotRef[2])>6) bmFillPotLock[2]=false; }
     if(!bmFillPotLock[2] && abs((int)bmPotDcy-(int)bmFillVol[d])>2){bmFillVol[d]=bmPotDcy; ch=true;}
-    if(ch){bmBarsDirty=true;bmVsDirty=true;bmDStripDirty=true;}
+    if(ch) bmBarsDirty=true;   // only the pot bars show these (the strips above do not change: redrawing them flashed)
   } else if(bmFuncMode&&bmFuncSel!=255){
     if(bmPotLocked){int d=(int)bmPotCut-(int)bmPotPickup;if(d<-6||d>6){bmPotLocked=false;bmVsDirty=true;}}
     if(!bmPotLocked){
