@@ -34,6 +34,9 @@
  *   7+8       FUNC mode on/off (also exits FX assign)
  *   7+8 held + tap pad 3-6   load slot 1-4 (acid + DRIFT + drums + KEYS)
  *   7+8 held + hold pad 3-6  save slot 1-4 (1 s)
+ *   5+6 (drum screen)        FILL at the end of this bar
+ *   7+8 held + tap pad 1     UNDO the last load / riff / walk / PATT /
+ *                            reset (tap again = redo). Not on KEYS.
  *   1+9       acid SETTINGS page: CUT = DPTH (env depth), RES = TONE
  *             (brightness ceiling), DCY = SPD (env speed)
  *   9+10      DRUMS screen (and back)
@@ -1226,6 +1229,7 @@ Sequencer seq = {
 #define NUM_SLOTS   4
 #define SLOT_OVL_UNDO   0xFE   // ui.slotOverlaySlot / bmSlotOverlaySlot: UNDO banner
 #define SLOT_OVL_NOUNDO 0xFD   //   "NOTHING TO UNDO"
+#define SLOT_OVL_FILL   0xFC   // bmSlotOverlaySlot: manual drum fill armed (pads 5+6)
 #define EEPROM_SIZE 4096  // 3840 -> 4096: + LIVE session block at 3784 (whole session restored at power-on).
                           // 2752 -> 3840: + 1028-byte DRIFT REC full-detail block at 2752 (Ch2AutoHiSave).
                           //   Max for the RP2040 EEPROM emulation is 4096 (one flash sector).
@@ -3706,6 +3710,7 @@ void advanceStep() {
   }
 
 
+  // (chainStepsLeft() below reads this counter for the drum fills.)
   // PATTERN CHAINING: count ticks against the *current* seq.len rather than
   // watching for seq.cur to wrap back to 0 — that wrap point isn't reliable
   // under every rrMode (RND can land on 0 at any time, PINGPONG wraps at
@@ -4176,6 +4181,14 @@ void applyPlayStates(bool wantAcid, bool wantDrift, bool wantDrums) {
   else if (!wantDrums && bmPlaying) bmStopDrums();
 
   ui.dirty = true; ui.fullDirty = true; ui.infoDirty = true; ui.barDirty = true;
+}
+
+// Drum fills (BeatMachine2.ino): steps until the next chain change, counting
+// the step about to play (bmTriggerStep runs before the chain counter ticks).
+// 0 = no chain, a 1-slot chain, or a pattern shorter than 8 steps.
+int16_t chainStepsLeft() {
+  if (!chainActive || chainLen < 2 || seq.len < 8) return 0;
+  return (int16_t)seq.len - (int16_t)chainTickCount;
 }
 
 // True if slot has ANY saved data — acid, DRIFT, or drums — used by both
