@@ -987,6 +987,23 @@ void bmRollLoad(){
   }
 }
 static inline void bmRollTouch(){ bmRollDirty=true; bmRollDirtyMs=millis(); }
+// UNDO (main sketch) keeps a copy of the ROLL data too (40 bytes).
+void bmRollPack(uint8_t* b){
+  BmRollPersist p; memset(&p,0,sizeof p);
+  p.valid=BM_ROLL_VALID; p.mode=bmRollMode;
+  for(uint8_t r=0;r<5;r++){ p.layer[r]=bmRecLayer[r]; p.pitch[r]=bmRollPitch[r]; p.len[r]=bmRollLen[r]; p.vol[r]=bmRollVol[r]; }
+  memset(b,0,40); memcpy(b,&p,sizeof p);
+}
+void bmRollUnpack(const uint8_t* b){
+  BmRollPersist p; memcpy(&p,b,sizeof p);
+  if(p.valid!=BM_ROLL_VALID) return;
+  bmRollMode = p.mode ? 1 : 0;
+  for(uint8_t r=0;r<5;r++){
+    bmRecLayer[r]=p.layer[r]; bmRollPitch[r]=p.pitch[r]; bmRollLen[r]=p.len[r]; bmRollVol[r]=p.vol[r];
+    bmRollEnvM[bmRollVoice[r]]=bmEnvMFor(bmRollLen[r]);
+  }
+  bmRollSave();
+}
 // One ROLL-sound hit of pad r at time t (vel 0-255).
 void bmRollHitAt(uint8_t r, uint32_t t, uint16_t vel){
   const byte d=bmRollVoice[r];

@@ -4366,6 +4366,7 @@ void sessionService() {
 // first one — a load only replaces the undo copy when the session has changed
 // since the previous load (gUndoAfter = the state right after that load).
 extern void kyUndoGet(uint8_t* b);
+extern void bmRollPack(uint8_t* b); extern void bmRollUnpack(const uint8_t* b);
 struct UndoSnap {
   uint8_t      valid;
   uint8_t      drums;                          // drums playing
@@ -4373,6 +4374,7 @@ struct UndoSnap {
   Ch2SettingsX ch2;                            // DRIFT pattern + sound + settings + play state
   Ch2AutoX     ch2x;                           // DRIFT REC, 4 bars
   uint8_t      ch2hi[2][CH2_AUTO_LEN * CH2_SUB];  // DRIFT REC, full detail
+  uint8_t      roll[40];                       // drum ROLL page: REC layer, roll sounds, ROLL/TAP
 };
 static UndoSnap gUndo, gUndoTmp, gUndoAfter;   // ~1.9 KB each, static (not on the stack)
 static void undoBuild(UndoSnap& u) {
@@ -4385,6 +4387,7 @@ static void undoBuild(UndoSnap& u) {
   ch2PatchFill(u.ch2);
   ch2AutoXFill(u.ch2x);
   memcpy(u.ch2hi, ch2AutoHi, sizeof u.ch2hi);
+  bmRollPack(u.roll);
 }
 static void undoApply(const UndoSnap& u) {
   bmLiveSet(u.live.bm);                        // same order as sessionLoad(): drums set the tempo...
@@ -4395,6 +4398,7 @@ static void undoApply(const UndoSnap& u) {
   filterApply(u.live.filt);
   ch2PatchApply(u.ch2, u.ch2x);
   memcpy(ch2AutoHi, u.ch2hi, sizeof ch2AutoHi);   // after ch2PatchApply (it rebuilds this from the 4 bars)
+  bmRollUnpack(u.roll);
   applyPlayStates((u.live.acid.rrMode & PATCH_PLAYING_BIT) != 0, u.ch2.playing != 0, u.drums != 0);
   saveMixSettings(); saveFilterSettings();     // EEPROM RAM copy; flash when everything is stopped
   ui.dirty = true; ui.fullDirty = true; ui.cellsDirty = true; ui.cellIdx = 0;
