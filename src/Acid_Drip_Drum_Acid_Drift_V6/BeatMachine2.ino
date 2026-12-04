@@ -767,72 +767,6 @@ void bmLoadCustom(){}
 
 // ── bmTriggerStep: called from acid advanceStep() ────────────────────
 // Triggers drums on acid step position (0-15) — perfectly locked, zero drift
-// ── ROLL engine ──────────────────────────────────────────────────────
-static inline bool bmRollPage(){ return bmFuncMode && bmFuncSel==7 && !bmPatternEditMode; }
-#define BM_ROLL_ADDR 1024          // the old CUSTOM pattern's 40 bytes (CUSTOM was retired)
-#define BM_ROLL_VALID 0xA7
-struct BmRollPersist { uint8_t valid, mode; uint32_t layer[5]; byte pitch[5], len[5], vol[5]; };
-static_assert(sizeof(BmRollPersist) <= 40, "BmRollPersist must fit the 40 bytes at 1024 (FILTER_ADDR is 1064)");
-void bmRollDefaults(){
-  for(uint8_t r=0;r<5;r++){
-    const byte d=bmRollVoice[r];
-    bmRollPitch[r]=BM_DEF_DRUM_PITCH; bmRollLen[r]=BM_DEF_DRUM_CROP; bmRollVol[r]=bmDefDrumVol[d];
-    bmRollEnvM[d]=bmEnvMFor(bmRollLen[r]);
-    bmRecLayer[r]=0;
-  }
-  bmRollMode=0; bmRollRec=false;
-}
-void bmRollSave(){
-  BmRollPersist p; memset(&p,0,sizeof p);
-  p.valid=BM_ROLL_VALID; p.mode=bmRollMode;
-  for(uint8_t r=0;r<5;r++){ p.layer[r]=bmRecLayer[r]; p.pitch[r]=bmRollPitch[r]; p.len[r]=bmRollLen[r]; p.vol[r]=bmRollVol[r]; }
-  EEPROM.put(BM_ROLL_ADDR,p);
-  saveCommit = true; gSaveReqMs = millis();   // flash later, at a quiet moment (core 1)
-  bmRollDirty=false;
-}
-void bmRollLoad(){
-  bmRollDefaults();
-  BmRollPersist p; EEPROM.get(BM_ROLL_ADDR,p);
-  if(p.valid!=BM_ROLL_VALID) return;
-  bmRollMode = p.mode ? 1 : 0;
-  for(uint8_t r=0;r<5;r++){
-    bmRecLayer[r]=p.layer[r]; bmRollPitch[r]=p.pitch[r]; bmRollLen[r]=p.len[r]; bmRollVol[r]=p.vol[r];
-    bmRollEnvM[bmRollVoice[r]]=bmEnvMFor(bmRollLen[r]);
-  }
-}
-static inline void bmRollTouch(){ bmRollDirty=true; bmRollDirtyMs=millis(); }
-// One ROLL-sound hit of pad r at time t (vel 0-255).
-void bmRollHitAt(uint8_t r, uint32_t t, uint16_t vel){
-  const byte d=bmRollVoice[r];
-  float f = bmPitchMult(bmStoredPitch)*bmPitchMult(bmRollPitch[r]) * bmSampleRates[d] / (float)bmSampleCells[d];
-  uint32_t a; memcpy(&a,&f,4);
-  aqPush(AEV_DRUM, t, d, (uint16_t)(0x100 | (((uint16_t)bmRollVol[r]*vel)>>8)), a);
-  bmFired[d]=true; bmFiredMs[d]=millis(); bmDrumsDirty=true;   // pad flash (display only)
-}
-// Pad r plays on the current step: hit, and record it if REC is on.
-static void bmRollPlayNow(uint8_t r, uint32_t t){
-  if(bmRollHitStep[r]==bmRollCurStep) return;                  // already hit this step
-  bmRollHitAt(r, t, 235);
-  bmRollHitStep[r]=bmRollCurStep;
-  if(bmRollRec){ bmRecLayer[r] |= (1UL<<bmRollCurStep); bmRollTouch(); }
-}
-// Pad r (0-4) pressed on the ROLL page.
-void bmRollPress(uint8_t r){
-  const uint8_t bit=1<<r;
-  bmRollEditR=r; bmRollPotLock[0]=bmRollPotLock[1]=bmRollPotLock[2]=true;
-  bmRollPotRef[0]=(uint8_t)(analogRead(POT_CUT)>>2); bmRollPotRef[1]=(uint8_t)(analogRead(POT_RES)>>2); bmRollPotRef[2]=(uint8_t)(analogRead(POT_DECAY)>>2);
-  if(bmRollMode==0) bmRollHeld |= bit;
-  if(!bmPlaying) return;
-  // Early in the current step: play it on this step (snapped back, still
-  // inside the audio latency). Else: on the next step.
-  const uint32_t I = seq.interval;
-  const uint32_t into = micros() - bmRollStepT;
-  const uint32_t win = (I/2 < 40000UL) ? I/2 : 40000UL;
-  if(into < win) bmRollPlayNow(r, bmRollStepT);
-  else bmRollOne |= bit;
-}
-void bmRollRelease(uint8_t r){ bmRollHeld &= ~(1<<r); }
-
 // =====================================================================
 // AUDIO EVENT QUEUE — the timing engine
 // =====================================================================
@@ -1018,6 +952,72 @@ void bmFireHit(byte s, uint8_t gain){
   }
   bmStartVoiceAt(s, gain, T);
 }
+
+// ── ROLL engine ──────────────────────────────────────────────────────
+static inline bool bmRollPage(){ return bmFuncMode && bmFuncSel==7 && !bmPatternEditMode; }
+#define BM_ROLL_ADDR 1024          // the old CUSTOM pattern's 40 bytes (CUSTOM was retired)
+#define BM_ROLL_VALID 0xA7
+struct BmRollPersist { uint8_t valid, mode; uint32_t layer[5]; byte pitch[5], len[5], vol[5]; };
+static_assert(sizeof(BmRollPersist) <= 40, "BmRollPersist must fit the 40 bytes at 1024 (FILTER_ADDR is 1064)");
+void bmRollDefaults(){
+  for(uint8_t r=0;r<5;r++){
+    const byte d=bmRollVoice[r];
+    bmRollPitch[r]=BM_DEF_DRUM_PITCH; bmRollLen[r]=BM_DEF_DRUM_CROP; bmRollVol[r]=bmDefDrumVol[d];
+    bmRollEnvM[d]=bmEnvMFor(bmRollLen[r]);
+    bmRecLayer[r]=0;
+  }
+  bmRollMode=0; bmRollRec=false;
+}
+void bmRollSave(){
+  BmRollPersist p; memset(&p,0,sizeof p);
+  p.valid=BM_ROLL_VALID; p.mode=bmRollMode;
+  for(uint8_t r=0;r<5;r++){ p.layer[r]=bmRecLayer[r]; p.pitch[r]=bmRollPitch[r]; p.len[r]=bmRollLen[r]; p.vol[r]=bmRollVol[r]; }
+  EEPROM.put(BM_ROLL_ADDR,p);
+  saveCommit = true; gSaveReqMs = millis();   // flash later, at a quiet moment (core 1)
+  bmRollDirty=false;
+}
+void bmRollLoad(){
+  bmRollDefaults();
+  BmRollPersist p; EEPROM.get(BM_ROLL_ADDR,p);
+  if(p.valid!=BM_ROLL_VALID) return;
+  bmRollMode = p.mode ? 1 : 0;
+  for(uint8_t r=0;r<5;r++){
+    bmRecLayer[r]=p.layer[r]; bmRollPitch[r]=p.pitch[r]; bmRollLen[r]=p.len[r]; bmRollVol[r]=p.vol[r];
+    bmRollEnvM[bmRollVoice[r]]=bmEnvMFor(bmRollLen[r]);
+  }
+}
+static inline void bmRollTouch(){ bmRollDirty=true; bmRollDirtyMs=millis(); }
+// One ROLL-sound hit of pad r at time t (vel 0-255).
+void bmRollHitAt(uint8_t r, uint32_t t, uint16_t vel){
+  const byte d=bmRollVoice[r];
+  float f = bmPitchMult(bmStoredPitch)*bmPitchMult(bmRollPitch[r]) * bmSampleRates[d] / (float)bmSampleCells[d];
+  uint32_t a; memcpy(&a,&f,4);
+  aqPush(AEV_DRUM, t, d, (uint16_t)(0x100 | (((uint16_t)bmRollVol[r]*vel)>>8)), a);
+  bmFired[d]=true; bmFiredMs[d]=millis(); bmDrumsDirty=true;   // pad flash (display only)
+}
+// Pad r plays on the current step: hit, and record it if REC is on.
+static void bmRollPlayNow(uint8_t r, uint32_t t){
+  if(bmRollHitStep[r]==bmRollCurStep) return;                  // already hit this step
+  bmRollHitAt(r, t, 235);
+  bmRollHitStep[r]=bmRollCurStep;
+  if(bmRollRec){ bmRecLayer[r] |= (1UL<<bmRollCurStep); bmRollTouch(); }
+}
+// Pad r (0-4) pressed on the ROLL page.
+void bmRollPress(uint8_t r){
+  const uint8_t bit=1<<r;
+  bmRollEditR=r; bmRollPotLock[0]=bmRollPotLock[1]=bmRollPotLock[2]=true;
+  bmRollPotRef[0]=(uint8_t)(analogRead(POT_CUT)>>2); bmRollPotRef[1]=(uint8_t)(analogRead(POT_RES)>>2); bmRollPotRef[2]=(uint8_t)(analogRead(POT_DECAY)>>2);
+  if(bmRollMode==0) bmRollHeld |= bit;
+  if(!bmPlaying) return;
+  // Early in the current step: play it on this step (snapped back, still
+  // inside the audio latency). Else: on the next step.
+  const uint32_t I = seq.interval;
+  const uint32_t into = micros() - bmRollStepT;
+  const uint32_t win = (I/2 < 40000UL) ? I/2 : 40000UL;
+  if(into < win) bmRollPlayNow(r, bmRollStepT);
+  else bmRollOne |= bit;
+}
+void bmRollRelease(uint8_t r){ bmRollHeld &= ~(1<<r); }
 
 void bmFireDrumStep(){
   uint8_t drumStep = bmDrumPos % 32;
