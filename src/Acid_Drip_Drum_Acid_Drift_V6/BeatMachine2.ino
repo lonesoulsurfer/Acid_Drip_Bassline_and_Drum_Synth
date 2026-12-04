@@ -770,7 +770,7 @@ void bmRollSchedule(uint32_t from, uint32_t to){
     for(uint8_t r=0; r<5; r++){
       const uint8_t bit = 1<<r;
       if(!(act & bit)) continue;
-      if((int32_t)(t - bmRollLastT[r]) <= 0) continue;           // already scheduled
+      if(bmRollLastT[r] && (int32_t)(t - bmRollLastT[r]) < (int32_t)(D/2)) continue;   // already scheduled (D/2: triplet rounding at the re-anchor)
       const byte d = bmRollVoice[r];
       uint16_t vel = 235;
       if(bmRollHeld & bit){                                        // held past 1 bar: rises to 255 over the next bar
