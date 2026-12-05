@@ -6456,9 +6456,17 @@ void updateAcidVoice() {
       gResonance= mappedRes - 512;
       break;
     case 4:
-      gCutoff   = max(0, mappedCut/4 - volSub4) >> 4;
+      // CSAW (Dec 2026): CUT sets the comb delay over 1..255 samples (a
+      // flanger-like sweep, ~8 kHz down to ~64 Hz). It was 1..15 samples, so
+      // the comb only did anything audible when it rang hard (RES fully one
+      // way). The decay still shortens it a little as the note dies.
+      gCutoff   = constrain((int)(mappedCut >> 2) - (volSub4 >> 1), 1, 255);
       gResonance= mappedRes - 512;
-      goto combFb;
+      {
+        int fb = (rawRes >> 2) + (gEnvRes >> 3);       // same RES direction as the filter sounds (unchanged)
+        gCombFbQ8 = (int16_t)min(fb * 243 / 255, 243);
+      }
+      break;
     case 7:
       gCutoff   = max(0, mappedCut - volSub4) >> 4;
       gResonance= mappedRes - 512;
