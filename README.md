@@ -80,7 +80,7 @@ A `.uf2` file is the firmware, ready to use. You do not need the Arduino IDE to 
 1. Go to the [latest release](https://github.com/lonesoulsurfer/Acid_Drip_Bassline_and_Drum_Synth/releases/latest).
 2. In the **Assets** list, click the `.uf2` file. Your browser downloads it.
 
-The latest release has the V6 firmware. To get an older version (V4 or V5), use [release 5.1.0](https://github.com/lonesoulsurfer/Acid_Drip_Bassline_and_Drum_Synth/releases/tag/v5.1.0).
+The latest release has the V6 firmware (6.x). To get an older version (V4 or V5), use [release 5.1.0](https://github.com/lonesoulsurfer/Acid_Drip_Bassline_and_Drum_Synth/releases/tag/v5.1.0).
 
 ### Step 2: Copy the file to the Pico
 
@@ -152,9 +152,11 @@ This is the same method that the Arduino IDE uses when you click **Upload**.
 6. Push pads **9+10+11** together for the next synth: ACID, then DRIFT, then KEYS.
 7. Push pads **7+8** together for FUNC mode. The bottom row selects a page (sound, riff, tempo and more). The top row selects a value.
 
-Acid Drip saves your session automatically. When the dot at the top right of the screen is green, you can disconnect the power. The next time you start Acid Drip, your session comes back.
+Acid Drip saves your session automatically when everything is stopped. While it plays, hold pads **8+16** for 1 second to save. When the dot at the top right of the screen is green, you can disconnect the power. The next time you start Acid Drip, your session comes back.
 
-To start again from the beginning, hold pads **1+2** for 1 to 4 seconds, then release them. All engines reset. Your 4 save slots stay.
+If you load a slot or a riff by mistake, hold pads **7+8** and tap pad **1** (UNDO).
+
+To start again from the beginning, hold pads **1+2** for 1 to 4 seconds, then release them. The patterns of all engines reset. Your 4 save slots, the acid SETTINGS and MODE pages and the MIX levels stay.
 
 ### Manual and quick reference
 

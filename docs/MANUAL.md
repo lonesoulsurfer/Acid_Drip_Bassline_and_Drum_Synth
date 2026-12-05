@@ -1,4 +1,4 @@
-# Acid Drip: user manual (firmware V6)
+# Acid Drip: user manual (firmware 6.1)
 
 This manual tells you how to play Acid Drip. For the hardware, the build and the firmware download, see the [README](../README.md).
 
@@ -32,7 +32,7 @@ The pots use **pickup** everywhere: a pot does nothing until you move it past it
 
 ## Saving
 
-### The session is saved automatically
+### The session
 
 Everything is saved: patterns, sounds, tempo, MODE and SETTINGS, MIX levels, drums, DRIFT and KEYS. When you switch on, the session comes back, stopped and ready to play.
 
@@ -41,14 +41,28 @@ The dot at the top right of the screen shows the state:
 - **Green:** saved. It is safe to switch off.
 - **Orange:** a change is not saved yet.
 
-Acid Drip saves about 3 seconds after you stop changing things. This also works while it plays: it saves in a gap in the acid line, at most every 30 seconds. When everything is stopped, it saves after about 1 second.
+When everything is stopped, Acid Drip saves automatically after about 1 second.
+
+While it plays, Acid Drip does not save automatically. A save stops the processor for about 50 ms, and that can make a short sound on the output. To save while it plays, hold **pads 8+16 for 1 second**. The screen shows **SAVING**, then **SAVED**. The save waits for a quiet moment in the acid line (up to 1.5 seconds). Pads 8+16 work on the acid, DRIFT and drum screens, but not on KEYS.
+
+> Before you switch off, make sure that the dot is green: stop everything, or push pads 8+16.
+
+### Undo (pads 7+8+1)
+
+Hold **pads 7+8**, then tap **pad 1**. The screen shows **UNDO** and the session goes back to how it was before the last load. Push the same pads again to go forward again (redo). If there is nothing to undo, the screen shows **NOTHING TO UNDO**.
+
+UNDO works after these actions: a slot load, RIFF, an Acid Walks pattern, a DRIFT PATT load and RESET ALL. It brings back everything: patterns, sounds, tempo, MIX, MODE and SETTINGS, DRIFT REC, the drum REC layer, and the play/stop state of each engine.
+
+- If you try riffs or slots one after the other and do not change anything between them, UNDO goes back to what you had before the first one.
+- There is one step of undo. It is lost when you switch off.
+- UNDO does not work on the KEYS screen (pads 1, 7 and 8 are keys there).
 
 ### Save slots
 
 There are 4 save slots. Each slot holds all the engines: acid, DRIFT, drums and KEYS, and whether each engine was playing.
 
 - Hold **pads 7+8**, then **tap pad 3, 4, 5 or 6** to load slot 1, 2, 3 or 4.
-- Hold **pads 7+8**, then **hold pad 3, 4, 5 or 6 for 1 second** to save to slot 1, 2, 3 or 4.
+- Hold **pads 7+8**, then **hold pad 3, 4, 5 or 6 for 1 second** to save to slot 1, 2, 3 or 4. A slot save is written at once, also while Acid Drip plays.
 
 This works the same on every screen. The dots above pads 3-6 show which slots have data. Loading a slot also starts or stops each engine as it was when you saved. An engine with no data in the slot does not change. A tap on an empty slot shows "empty" and loads nothing.
 
@@ -56,7 +70,14 @@ To clear the acid part of all 4 slots, hold **pads 3+4+5+6** for 1 second on the
 
 ### Reset all
 
-Hold **pads 1+2** for 1 to 4 seconds. The screen shows **RESET ALL?**. Let go to reset all the engines to their start settings. Hold for more than 4 seconds to cancel. The save slots are not changed. Reset all works on the acid, DRIFT and drum screens.
+Hold **pads 1+2** for 1 to 4 seconds. The screen shows **RESET ALL?**. Let go to reset the patterns and sounds of all the engines, the tempo and the drum REC layer. Hold for more than 4 seconds to cancel. Reset all works on the acid, DRIFT and drum screens. UNDO brings the session back.
+
+Reset all does not change:
+
+- the save slots
+- the acid SETTINGS page and MODE page
+- the MIX EDIT levels
+- the drum ROLL sounds and ROLL/TAP
 
 ---
 
@@ -97,6 +118,8 @@ While you hold a step, the pots change only that step.
 |-------|--------|
 | Pads 1+2 | Play / stop. Hold 1-4 s for [Reset all](#reset-all). |
 | Pads 7+8 | FUNC mode on or off |
+| Pads 7+8 + tap pad 1 | [Undo](#undo-pads-781) |
+| Pads 8+16 (hold 1 s) | [Save now](#the-session) |
 | Pads 1+9 (hold 1 s) | SETTINGS page on or off |
 | Pads 12+13 | Pattern chaining |
 | Pads 11+12+13+14 (hold 1 s) | Acid Walks on or off |
@@ -110,12 +133,27 @@ Tap a bottom-row pad to choose a page. Then tap a top-row pad (1-8) to choose a 
 |-----|------|-------------------|
 | 9 | MODE | See [MODE page](#mode-page) |
 | 10 | RIFF | Load a riff: ROLL / TALK / FUNK / MINI / JUMP / RAVE / POLY / DARK |
-| 11 | SOUND | SAW / SQR / SSAW (supersaw) / PWM / CSAW / CSQR / CSIN / SUBSQ |
+| 11 | SOUND | SAW / SYNC / SSAW / PWM / CSAW / FM / CZ / SUBSQ, see below |
 | 12 | WALK | OFF / BOUNCE / PROG / TURN / LIFT / ROTATE / MUTATE / RANDOM |
 | 13 | FX | FX assign, see below |
 | 14 | TEMPO | 100 / 110 / 120 / 128 / 133 / 138 / 145 / 160 BPM. Tap the TEMPO pad in time to set a tap tempo. |
 | 15 | PLEN | Pattern length: the top row sets 1-8 steps, the bottom row 9-16 |
 | 16 | PAT> | Play order: FWD / CW / ALT / REV / SKIP2 / SKIP3 / PING / RND |
+
+**SOUND** sets the acid oscillator. All sounds except CSAW go through the 303 filter (CUT and RES).
+
+| Sound | What it is |
+|-------|------------|
+| SAW | Saw wave, the classic 303 sound |
+| SYNC | Hard-sync saw. The 303 envelope sweeps the sync, so each note starts bright and falls back. |
+| SSAW | Supersaw: three detuned saws |
+| PWM | Pulse wave with a moving width |
+| CSAW | Saw through a comb filter. CUT sweeps the comb (a flanger sweep). RES makes it ring. |
+| FM | 2-operator FM. Each note starts as a metallic growl and becomes round. |
+| CZ | Casio CZ-style phase distortion: a vocal, "talking" sweep. CUT sets the sweep, the envelope moves it on each note. |
+| SUBSQ | Square wave with a sub-octave square. CUT sets the sub level. |
+
+The envelope settings (DPTH and SPD on the SETTINGS page) change how much SYNC, FM and CZ move.
 
 **WALK** moves the key of the riff in a pattern of bars. A walk starts at the next start of the pattern and changes only at the start of a pattern:
 
@@ -305,7 +343,7 @@ Press **pads 9+10** together from any screen to go to the drums. Press 9+10 agai
 
 ### Pattern Selection
 
-Short-tap any pad (1-16) to load that beat pattern. The current pattern name and number are shown on the display. Pads 1-5 double as drum edit pads (see below): a short tap selects the pattern, a long hold enters drum editing.
+Short-tap any pad (1-16) to load that beat pattern. The current pattern name and number are shown on the display. Pads 1-5 double as drum edit pads (see below): a short tap selects the pattern, a long hold enters drum editing. Pattern 16 loads when you release the pad (pads 8+16 are the save chord).
 
 ### Per-Drum Editing
 
@@ -330,35 +368,25 @@ Pot pickup prevents value jumps when grabbing a control: each pot only responds 
 | HMNZ | Humanize | Adds random velocity spread and per-hit micro-timing jitter; centre = robotic |
 | SWNG | Swing | Delays odd 16th steps up to 60% of the step interval for a swung feel |
 | ACNT | Accent depth | Centre = flat; above centre = on-beat emphasis; below centre = off-beat (pushed) emphasis |
-| FILL | Procedural fill engine | See Fill Engine below |
+| ROLL | Play the drums by hand | See ROLL below |
 
-### Fill Engine (FUNC -> FILL)
+### ROLL (FUNC -> pad 16)
 
-The fill engine takes over the last few steps before a pattern boundary with a procedurally generated build, then lands on beat 1 with a kick and open hat.
+Play the drums by hand, on the 1/16 grid. What you play is always in time.
 
-**Pads 1-4** set the fill frequency:
+| Pad | Function |
+|-----|----------|
+| 1-5 | KICK / SNARE / CLAP / HAT / TOM |
+| 6 | ROLL or TAP. **ROLL:** hold a pad and the drum repeats every 1/16 until you release it. **TAP:** one hit for each push. |
+| 7 | REC on or off |
+| 8 | Hold 1 second: clear the REC layer |
 
-| Pad | Label | Behaviour |
-|-----|-------|-----------|
-| 1 | OFF | No fills |
-| 2 | 1 BAR | Fill every 16 steps (4 steps long) |
-| 3 | 2 BAR | Fill every 32 steps (6 steps long) |
-| 4 | 4 BAR | Fill every 64 steps (8 steps long, half a bar) |
-
-**Pads 5-8** set the fill type:
-
-| Pad | Label | Behaviour |
-|-----|-------|-----------|
-| 5 | HATS | Closed-hat build opening to an open hat on the tail; kick holds the floor |
-| 6 | CLAP | Clap build over a steady half-time kick |
-| 7 | SNARE | Flat snare rush with no kick; the landing slams |
-| 8 | KIT | Descending tom for the first 70% of the window, then snare into the landing; KIT also adds a clap on the "1" |
-
-> Pads 7 and 8 are also the FUNC-exit chord. SNARE and KIT selections register on release so the exit gesture takes priority.
-
-**Editing the fill sound:** while in the FILL slot, the three pots control the lead voice's own pitch, decay length, and volume independently of the pattern's drum settings. These are saved with slots.
-
-Density accelerates into the landing: the final quarter of the fill window schedules additional 32nd-note in-between hits so the build feels like it rushes into the "1".
+- A push that comes a little late (up to about 40 ms) still plays on that 1/16.
+- **REC:** tap pad 7, then play. Your hits are recorded into a 2-bar layer that loops on top of the drum pattern. Each pass adds to the layer. Tap pad 7 again to stop recording. The layer plays on every screen.
+- **Pots:** CUT, RES and DCY set the pitch, length and volume of the **roll sound** of the last drum that you pushed. Roll, tap and REC hits use the roll sound. The drum pattern keeps its own sound.
+- When you play a drum (or the layer plays it) on a step, the pattern's hit of that drum on that step does not play.
+- Pads 7+8 together still close FUNC mode.
+- The REC layer, the roll sounds and ROLL/TAP are kept when you switch off. They are not part of the 4 save slots. RESET ALL clears the layer but keeps the roll sounds.
 
 ### Preset Patterns
 
@@ -385,7 +413,7 @@ Density accelerates into the landing: the final quarter of the fill window sched
 
 ### Save / Load (drum mode)
 
-Same gesture as the acid synth: hold pads 7+8, then tap pads 3-6 to load from slot 1-4 or hold pads 3-6 for one second to save. It saves and loads all the engines together (see [Save slots](#save-slots)), from whichever screen you use. Per-drum pitch/length/volume, global FUNC parameters, tempo, swing, fill settings, and the selected pattern are all stored as part of it.
+Same gesture as the acid synth: hold pads 7+8, then tap pads 3-6 to load from slot 1-4 or hold pads 3-6 for one second to save. It saves and loads all the engines together (see [Save slots](#save-slots)), from whichever screen you use. Per-drum pitch/length/volume, global FUNC parameters, tempo, swing and the selected pattern are all stored as part of it. The ROLL layer is not.
 
 Holding pads 3+4+5+6 together for 1 second while in drum mode (and not holding pads 7+8) wipes the drum beat out of all 4 slots at once, the drum version of the acid clear-all. It only clears the drum part of each slot.
 
@@ -428,4 +456,4 @@ The RP2040 has two cores:
 
 The acid sequencer sends the timing to all engines, so they always stay in time.
 
-All settings are in one 4 KB area at the end of the flash memory. A flash write stops both cores for a short time, so Acid Drip saves only when the music has a gap.
+All settings are in one 4 KB area at the end of the flash memory. A flash write stops both cores for about 50 ms. So Acid Drip writes automatically only when everything is stopped. While it plays, it writes only when you ask (pads 8+16 or a slot save), at a quiet moment in the acid line.
