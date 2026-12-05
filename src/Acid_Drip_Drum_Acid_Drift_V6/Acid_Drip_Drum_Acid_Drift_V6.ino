@@ -49,7 +49,7 @@
  *             knob), 4-5 acid env CLASSIC/CLEAN, 6 accent sweep on/off,
  *             7 accent strength LOW/MED/HIGH, 8 DRIVE (into the filter)
  *   10 RIFF   ROLL TALK FUNK MINI JUMP RAVE POLY DARK
- *   11 SOUND  SAW SQR SSAW PWM CSAW CSQR CSIN SUBSQ
+ *   11 SOUND  SAW SYNC SSAW PWM CSAW FM FOLD SUBSQ
  *   12 WALK   OFF BOUNCE PROG TURN LIFT ROTATE MUTATE RANDOM
  *   13 FX     FX ASSIGN: pick an effect on pads 1-8 (None, Oct Up,
  *             Retrigger, Stutter, Maj/Min/Dom7/Dim Step), then tap steps
@@ -789,12 +789,12 @@ const int soundRange[11][4] = {
   // to 0,1023 to match the other ten. The "CUT reversed" notes on 4/5/6
   // were also wrong: those rows are 0->1020, i.e. not reversed at all.
   {718,200,  70,1020},   // 0  SAW+LPF
-  {670,260,  80,670},    // 1  SQR+LPF
+  {718,200,  70,1020},   // 1  SYNC+LPF (was SQR)
   {718,200,  70,1020},   // 2  SSAW+LPF (was SINE+LPF — a filter has nothing to work on with a sine)
   {670,270,  80,1020},   // 3  NOISE+LPF
   {1020,250, 0,1020},    // 4  CSAW  — RES reversed
-  {1023,0,   0,1023},    // 5  CSQR  — RES reversed
-  {1020,600, 0,1020},    // 6  CSIN  — RES reversed
+  {718,200,  70,1020},   // 5  FM+LPF   (was CSQR)
+  {718,200,  70,1020},   // 6  FOLD+LPF (was CSIN)
   {1023,0,   0,1023},    // 7  NOISE+COMB — RES reversed (CUT was 1023,0: fixed)
   {1023,0,   0,1023},    // 8  PWM
   {1023,0,   0,1023},    // 9  SUB SQUARE — RES=filter resonance(reversed), CUT=sub mix
@@ -993,6 +993,8 @@ volatile bool    gAcidEnvClean = false;
                                         // match CLASSIC's audible (>60Hz) level; accents go ~3dB above
 volatile int16_t gCombFbQ8 = 0;         // comb feedback 0..243 (Q8), from the RES pot + accent
 static uint16_t  cnt2 = 0, cnt3 = 0;    // SUPERSAW's detuned saws (+/-9 cents)
+static uint16_t  syncCnt = 0;           // SYNC's slave saw (reset each carrier cycle)
+static uint8_t   syncFrac = 0;
 static uint8_t   cnt2Frac = 0, cnt3Frac = 0;
 static uint8_t   subFlip = 0;           // SUB SQUARE: toggles on every carrier wrap = exact octave down, phase-locked
 // PolyBLEP residual, Q15. t = phase (Q16), dt = phase increment per sample,
@@ -1531,7 +1533,7 @@ const char* KWNAMES[] = {
 const char* VSTRIP_KEY[8] = {"C","D","Eb","F","G","Ab","Bb","B"};   // (KEY page retired; kept for reference)
 const char* VSTRIP_PAT[8] = {"ROLL","TALK","FUNK","MINI","JUMP","RAVE","POLY","DARK"};
 const char* VSTRIP_OCT[8] = {"CHROM","MAJ","MIN","PENT","BLUES","OCT0","OCT1","OCT2"};
-const char* VSTRIP_SND[8] = {"SAW","SQR","SSAW","PWM","CSAW","CSQR","CSIN","SUBSQ"};
+const char* VSTRIP_SND[8] = {"SAW","SYNC","SSAW","PWM","CSAW","FM","FOLD","SUBSQ"};   // Dec 2026: SYNC, FM, FOLD replace SQR, CSQR, CSIN (same sound numbers 1, 5, 6)
 const char* VSTRIP_WLK[8] = {"OFF","BNCE","PROG","TURN","LIFT","ROTA","MUTA","RND"};
 const char* VSTRIP_FX[8]  = {"NONE","OCT+","RTRG","STUT","MSTP","mSTP","D7ST","DMST"};
 const char* VSTRIP_PLN[8] = {"1","2","3","4","6","8","12","16"};
@@ -2809,6 +2811,7 @@ void triggerNote(uint8_t freqIdx, bool accent, bool slideIn, uint8_t slideLen) {
     subFlip     = 0;          // SUB SQUARE starts in phase with the carrier, every note
     acidBlepInvFor(f);        // PolyBLEP width for the new pitch, before its first sample
     cnt2 = 0x5555; cnt3 = 0xAAAA; cnt2Frac = cnt3Frac = 0;   // SUPERSAW: spread start phases, same every note
+    syncCnt = 0; syncFrac = 0;
   }
   // (legato onto the same pitch: tie — touch nothing)
 
@@ -6418,8 +6421,8 @@ void updateAcidVoice() {
   int16_t volSub4  = (gVolSub > 400) ? 100 : (gVolSub >> 2);
 
   switch (gSound) {
-    case 0: case 2: {
-      // SAW / SUPERSAW: the pot used to reach 255 but the filter stops at
+    case 0: case 1: case 2: case 5: case 6: {
+      // SAW / SYNC / SUPERSAW / FM / FOLD: the pot used to reach 255 but the filter stops at
       // gHpCutMax (TONE, default 170), so the top ~30% of CUT barely did
       // anything (only kept the tail open as volSub4 closes it). Rescaled to
       // end 40 above the ceiling: the sweep now keeps moving to the end of
@@ -6429,7 +6432,7 @@ void updateAcidVoice() {
       gCutoff   = max(0, c - volSub4);
       gResonance= mappedRes - 512;
     } break;
-    case 1: case 3:
+    case 3:
       gCutoff   = max(0, mappedCut/4 - volSub4);
       gResonance= mappedRes - 512;
       break;
@@ -6437,7 +6440,7 @@ void updateAcidVoice() {
       gCutoff   = max(0, mappedCut/4 - volSub4) >> 4;
       gResonance= mappedRes - 512;
       goto combFb;
-    case 5: case 6: case 7:
+    case 7:
       gCutoff   = max(0, mappedCut - volSub4) >> 4;
       gResonance= mappedRes - 512;
     combFb: {
@@ -6527,6 +6530,7 @@ void __not_in_flash_func(acidApplyTrig)() {
     aFreqQ8 = t.fQ8; gFreqQ8End = t.fQ8; gFreqQ8Ramp = 0;
     cnt = 0; cntFrac = 0; subFlip = 0; gBlepInv = t.blepInv;
     cnt2 = 0x5555; cnt3 = 0xAAAA; cnt2Frac = cnt3Frac = 0;
+    syncCnt = 0; syncFrac = 0;
   }
   if (!legato) {
     if (gAcidFiltReset) { filtA = filtB = 0; filtA2 = filtB2 = 0; HA1 = HB1 = HA2 = HB2 = 0; gAcidFiltReset = false; }
@@ -7930,7 +7934,7 @@ static inline uint8_t __not_in_flash_func(computeAcidSample)() {
     uint32_t acc = (uint32_t)cntFrac + (uint32_t)aFreqQ8;
     cnt     += (uint16_t)(acc >> 8);
     cntFrac  = (uint8_t)acc;
-    if (cnt < prev) subFlip ^= 1;   // carrier wrapped
+    if (cnt < prev) { subFlip ^= 1; syncCnt = 0; syncFrac = 0; }   // carrier wrapped (SYNC: slave restarts)
   }
   int16_t o = 0;
   uint8_t rawOut = 128;
@@ -7942,9 +7946,16 @@ static inline uint8_t __not_in_flash_func(computeAcidSample)() {
     case 0:  // SAW + LPF
       o = acidSaw(cnt, inc, inv);
       goto lpf;
-    case 1:  // SQR + LPF
-      o = acidSqr(cnt, inc, inv);
+    case 1: {  // SYNC + LPF (Dec 2026, replaces SQR) — hard-sync: a slave saw
+      // runs 1.5x..~4.5x faster and restarts every carrier cycle. The 303
+      // envelope sweeps the ratio, so each note starts bright and "talking"
+      // and falls back as it decays. Accents sweep further.
+      const uint32_t rQ8 = 384u + (uint32_t)gEnvCutoff * 3u;            // 1.5x .. 4.5x
+      const uint32_t si  = ((aFreqQ8 >> 4) * rQ8) >> 4;                 // slave step, Q8 (no overflow)
+      uint32_t as = (uint32_t)syncFrac + si; syncCnt += (uint16_t)(as >> 8); syncFrac = (uint8_t)as;
+      o = (int16_t)((((int32_t)(syncCnt >> 8) - 128) * 7) >> 3);
       goto lpf;
+    }
     case 2: {  // SUPERSAW + LPF — three saws, centre one exact, the others +/-9 cents
       const int32_t dq = (aFreqQ8 * 85) >> 14;          // 2^(9/1200)-1 = 0.0052 ~ 85/16384
       uint32_t a2 = (uint32_t)cnt2Frac + (uint32_t)(aFreqQ8 + dq); cnt2 += (uint16_t)(a2 >> 8); cnt2Frac = (uint8_t)a2;
@@ -8043,14 +8054,29 @@ static inline uint8_t __not_in_flash_func(computeAcidSample)() {
     case 4:  // CSAW + COMB
       o = acidSaw(cnt, inc, inv);
       goto comb;
-    case 5:  // CSQR + COMB
-      o = acidSqr(cnt, inc, inv);
-      goto comb;
-    case 6:  // CSIN + COMB
-      o = (int16_t)sinetable[cnt >> 8] - 128;
-      goto comb;
     case 7:  // NOISE + COMB
       o = (int16_t)noisetable[(cnt >> 10) & 63] - 128;
+      goto comb;
+    case 5: {  // FM + LPF (Dec 2026, replaces CSQR) — 2-operator FM, modulator
+      // an octave up (ratio 2:1). The 303 envelope sets the FM depth: each
+      // note starts as a bright, growling metallic tone and settles to a round
+      // one as it decays.
+      const int32_t mod = (int32_t)sinetable[(uint8_t)(cnt >> 7)] - 128;     // 2x the carrier phase
+      const int32_t idx = 40 + (int32_t)gEnvCutoff;                         // FM depth
+      const uint8_t ph  = (uint8_t)((cnt >> 8) + ((mod * idx) >> 6));
+      o = (int16_t)sinetable[ph] - 128;
+      goto lpf;
+    }
+    case 6: {  // FOLD + LPF (Dec 2026, replaces CSIN) — wavefolder: a triangle is
+      // driven up to ~7x and folded back on itself. The 303 envelope sets the
+      // drive, so the fold harmonics open on the note and close as it decays.
+      const int32_t t   = (int32_t)(cnt >> 7);                              // 0..511
+      const int32_t tri = (t < 256) ? (t - 128) : (383 - t);                // -128..127
+      const int32_t g   = 256 + (int32_t)gEnvCutoff * 6;                    // 1x .. 7x (Q8)
+      const int32_t u   = (((tri * g) >> 8) + 128) & 511;                   // fold (period 512)
+      o = (int16_t)((u < 256) ? (u - 128) : (383 - u));
+      goto lpf;
+    }
       comb: {
         // Feedback comb, v2. The delay line now holds the SIGNED, pre-envelope
         // signal: it used to store the final 0-255 output, so every pass fed
