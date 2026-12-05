@@ -53,7 +53,7 @@
  *   11 SOUND  SAW SYNC SSAW PWM CSAW FM CZ SUBSQ
  *   12 WALK   OFF BOUNCE PROG TURN LIFT ROTATE MUTATE RANDOM
  *   13 FX     FX ASSIGN: pick an effect on pads 1-8 (None, Oct Up,
- *             Retrigger, Stutter, Maj/Min/Dom7/Dim Step), then tap steps
+ *             Ratchet x2, Ratchet x3, Flip, Dive, Chance, Rnd Note), then tap steps
  *             1-16 to assign it. Long-hold pad 1 = clear all.
  *   14 TEMPO  100 110 120 128 133 138 145 160, or tap the TEMPO pad
  *   15 PLEN   pattern length: top row 1-8, bottom row 9-16
@@ -1055,12 +1055,6 @@ volatile uint8_t  numV  = 1;
 volatile uint8_t  volStd= 128;
 volatile uint8_t  volClp= 128;
 
-const int8_t __not_in_flash("audiotables") arpeggio[4][4] = {
-  {0, 4, 7, 12},
-  {0, 3, 7, 12},
-  {0, 4, 7, 11},
-  {0, 3, 6,  9},
-};
 
 // =====================================================================
 // SEQUENCER
@@ -1483,11 +1477,15 @@ const char* SNAMES[] = {
 };
 
 // Indices 8-11 are legacy entries unreachable from the UI
+// Step FX v2 (Dec 2026). Same numbers as before, so saved patterns keep
+// their FX on the same steps (4-7 were the chord steps, now Flip/Dive/
+// Chance/Rnd Note).
 const char* FXNAMES[] = {
-  "None","Oct Up","Retrigger","Stutter",
-  "Maj Step","Min Step","Dom7 Step","Dim Step",
+  "None","Oct Up","Ratchet x2","Ratchet x3",
+  "Flip","Dive","Chance","Rnd Note",
   "Compressor","Overdrive","Sine Modulate","Bit Crush"
 };
+const char* FXSHORT[8] = {"","OCT","RT2","RT3","FLIP","DIVE","50%","RND"};   // step grid labels
 
 const char* NNAMES[]    = {"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
 const char* SCNAMES[]   = {"CHROMATIC","MAJOR","MINOR","PENTATONIC","BLUES"};
@@ -1525,7 +1523,9 @@ uint8_t  kwRot       = 0;      // ROTA: play-index rotation this bar
 bool     kwMutLive   = false;  // MUTA: mutations audible this bar
 int8_t   kwMut[16]   = {0};    // MUTA: per-step offset, ±1..2 scale degrees, or 12 = octave up
 int8_t   kwRndDest   = 0;      // RND: destination for the current away-phase
-uint8_t  gStepNote   = 0;      // note the current step actually played (retrig/stutter reuse it)
+uint8_t  gStepNote   = 0;      // note the current step actually played (ratchets reuse it)
+bool     gStepAcc    = false;  // its accent (ratchets repeat it)
+uint8_t  gDiveNote   = 0;      // DIVE: the note the step dives down to
 static inline int acidTrans() { return (int)seq.trans + (int)kwOffset; }
 void kwResync() {
   kwArmed = false; kwClock = 0; kwLastBar = 0xFFFF;
@@ -3795,28 +3795,27 @@ void advanceStep() {
   if (s.effect == 1) baseNote = constrain((int)baseNote + 12, 0, 59);  // Oct Up
   // effect 3 = Stutter: handled in updateControl sub-step block, no pitch change here
 
+  // Step FX v2. Timed ones (2 ratchet x2, 3 ratchet x3, 4 flip, 5 dive) do
+  // their second part in acidTimedFx(); here only the note and the chance.
   uint8_t ni = baseNote;
-  if (s.effect == 4) {
-    // Maj Step — deterministic chord tone per step position, major arpeggio {0,4,7,12}
-    ni = constrain((int)baseNote + arpeggio[0][ps % 4], 0, 59);
-  } else if (s.effect == 5) {
-    // Min Step — deterministic chord tone per step position, minor arpeggio {0,3,7,12}
-    ni = constrain((int)baseNote + arpeggio[1][ps % 4], 0, 59);
-  } else if (s.effect == 6) {
-    // Dom7 Step — deterministic chord tone, dominant 7th arpeggio {0,4,7,11}
-    ni = constrain((int)baseNote + arpeggio[2][ps % 4], 0, 59);
+  seq.arpPos = 0;
+  if (s.effect == 5) {
+    // DIVE — the step starts an octave up and dives down onto its note
+    gDiveNote = baseNote;
+    ni = (uint8_t)min((int)baseNote + 12, 59);
   } else if (s.effect == 7) {
-    // Dim Step — deterministic chord tone, diminished arpeggio {0,3,6,9}
-    ni = constrain((int)baseNote + arpeggio[3][ps % 4], 0, 59);
-  } else {
-    seq.arpPos = 0;
+    // RND NOTE — a different note of the scale on each pass (up to 3 steps
+    // either way), so the riff moves but always stays in key
+    ni = (uint8_t)constrain((int)ch2DiatonicStep((int16_t)baseNote, (int8_t)((int)random(7) - 3)), 0, 59);
   }
 
   // Bar condition: a step whose condition fails is a rest this pass — and
-  // any slide waiting to land on it just ends.
-  bool plays = s.active && acidCondPasses(s.cond);
+  // any slide waiting to land on it just ends. CHANCE (FX 6): the step plays
+  // on about half of the passes, at random.
+  bool plays = s.active && acidCondPasses(s.cond) && !(s.effect == 6 && random(2));
   gAcidStepOn = plays;
   gStepNote   = ni;
+  gStepAcc    = s.accent || kwForceAccent;
   if (gAcidTrigCnt) { gAcidTrigCnt = 0; acidApplyTrig(); }   // a late swung note never overlaps the next step
   // acid's own step timing (FX measure from here): swung 16ths start later and
   // are shorter; the 16th before a swung one is longer.
@@ -6150,9 +6149,8 @@ void drawFXAssign() {
     else       tft.drawRoundRect(bx, by, 36, 24, 2, fc);
     tft.setTextColor(match ? C_BG : fc); tft.setTextSize(1);
     tft.setCursor(bx+3, by+4); tft.print(i+1);
-    if (fx > 0) {
-      char sh[5]; strncpy(sh, FXNAMES[fx], 4); sh[4]=0;
-      tft.setCursor(bx+3, by+14); tft.print(sh);
+    if (fx > 0 && fx < 8) {
+      tft.setCursor(bx+3, by+14); tft.print(FXSHORT[fx]);
     }
   }
 
@@ -6588,13 +6586,21 @@ void acidTimedFx() {
     micron = (el <= 0) ? 0 : (uint8_t)constrain((int32_t)(((uint32_t)el * 64) / len), 0, 63);
   }
   if (acidPlaying && seq.running && gAcidStepOn && !gAcidTrigCnt) {
-    if (gEffect == 2) {             // Retrigger at half-step
+    if (gEffect == 2) {             // RATCHET x2: again at the half step (a 32nd pair)
       if (micron >= 32 && lastMicron < 32) {
-        triggerNote(gStepNote, seq.steps[seq.cur].accent, false, 0);
+        triggerNote(gStepNote, gStepAcc, false, 0);
       }
-    } else if (gEffect == 3) {      // Stutter at 1/3 and 2/3 of the step
+    } else if (gEffect == 3) {      // RATCHET x3: again at 1/3 and 2/3 (a triplet burst)
       if ((micron >= 21 && lastMicron < 21) || (micron >= 42 && lastMicron < 42)) {
-        triggerNote(gStepNote, false, false, 0);
+        triggerNote(gStepNote, gStepAcc, false, 0);
+      }
+    } else if (gEffect == 4) {      // FLIP: the octave above at the half step (the 303 octave flick)
+      if (micron >= 32 && lastMicron < 32) {
+        triggerNote((uint8_t)min((int)gStepNote + 12, 59), true, false, 0);
+      }
+    } else if (gEffect == 5) {      // DIVE: after a short moment, glide down an octave onto the note
+      if (micron >= 8 && lastMicron < 8) {
+        triggerNote(gDiveNote, false, true, 0);   // legato: the 303 slide, fast
       }
     }
   }
