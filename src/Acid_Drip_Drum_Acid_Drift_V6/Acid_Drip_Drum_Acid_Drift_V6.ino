@@ -34,6 +34,9 @@
  *   7+8       FUNC mode on/off (also exits FX assign)
  *   7+8 held + tap pad 3-6   load slot 1-4 (acid + DRIFT + drums + KEYS)
  *   7+8 held + hold pad 3-6  save slot 1-4 (1 s)
+ *   8+16 hold 1 s            SAVE NOW (also while playing). Not on KEYS.
+ *   7+8 held + tap pad 1     UNDO the last load / riff / walk / PATT /
+ *                            reset (tap again = redo). Not on KEYS.
  *   1+9       acid SETTINGS page: CUT = DPTH (env depth), RES = TONE
  *             (brightness ceiling), DCY = SPD (env speed)
  *   9+10      DRUMS screen (and back)
@@ -47,7 +50,7 @@
  *             knob), 4-5 acid env CLASSIC/CLEAN, 6 accent sweep on/off,
  *             7 accent strength LOW/MED/HIGH, 8 DRIVE (into the filter)
  *   10 RIFF   ROLL TALK FUNK MINI JUMP RAVE POLY DARK
- *   11 SOUND  SAW SQR SSAW PWM CSAW CSQR CSIN SUBSQ
+ *   11 SOUND  SAW SYNC SSAW PWM CSAW FM CZ SUBSQ
  *   12 WALK   OFF BOUNCE PROG TURN LIFT ROTATE MUTATE RANDOM
  *   13 FX     FX ASSIGN: pick an effect on pads 1-8 (None, Oct Up,
  *             Retrigger, Stutter, Maj/Min/Dom7/Dim Step), then tap steps
@@ -64,8 +67,9 @@
  *   The whole session (patterns, sounds, tempo, MODE/settings, MIX, drums,
  *   KEYS, DRIFT) is saved automatically and restored at power-on, stopped.
  *   Dot top-right: GREEN = saved, safe to switch off; ORANGE = not yet.
- *   It saves ~3 s after you stop tweaking — while playing too, in acid's
- *   gaps (at most every 30 s) — or ~1 s after everything is stopped.
+ *   It saves when everything is stopped (~1 s after). While playing, hold
+ *   pads 8+16 for 1 s to save (SAVING... / SAVED). A slot save also writes
+ *   at once.
  *
  * WIRING (current board — next revision moves TFT RST to RUN, SYNC to GP8)
  *   TFT   : SCK=GP6, SDA=GP7, RST=GP8, DC=GP10, CS=GP13
@@ -98,6 +102,9 @@ struct SessionBlock;
 // reference (patchFill/Apply, mixFill/Apply, filterFill/Apply, liveBuild, and
 // the drum/KEYS fill/apply in the other tabs) land above their definitions.
 struct Patch; struct MixSettings; struct FilterSettings; struct LiveBlock;
+struct Ch2SettingsX; struct Ch2AutoX; struct UndoSnap;
+// UNDO (pads 7+8+1) — defined after sessionService(), used earlier by the loads.
+void undoCapture(); void undoMark(); bool undoSwapDo();
 struct BmPatch; struct KySlot;
 #include <SPI.h>
 #include <Adafruit_GFX.h>
@@ -784,12 +791,12 @@ const int soundRange[11][4] = {
   // to 0,1023 to match the other ten. The "CUT reversed" notes on 4/5/6
   // were also wrong: those rows are 0->1020, i.e. not reversed at all.
   {718,200,  70,1020},   // 0  SAW+LPF
-  {670,260,  80,670},    // 1  SQR+LPF
+  {718,200,  70,1020},   // 1  SYNC+LPF (was SQR)
   {718,200,  70,1020},   // 2  SSAW+LPF (was SINE+LPF — a filter has nothing to work on with a sine)
   {670,270,  80,1020},   // 3  NOISE+LPF
   {1020,250, 0,1020},    // 4  CSAW  — RES reversed
-  {1023,0,   0,1023},    // 5  CSQR  — RES reversed
-  {1020,600, 0,1020},    // 6  CSIN  — RES reversed
+  {718,200,  70,1020},   // 5  FM+LPF   (was CSQR)
+  {718,200,  70,1020},   // 6  CZ+LPF   (was CSIN, then FOLD)
   {1023,0,   0,1023},    // 7  NOISE+COMB — RES reversed (CUT was 1023,0: fixed)
   {1023,0,   0,1023},    // 8  PWM
   {1023,0,   0,1023},    // 9  SUB SQUARE — RES=filter resonance(reversed), CUT=sub mix
@@ -921,6 +928,8 @@ static inline int16_t accEnvCut()   { return (int16_t)min(((int)gEnvCutNorm * AC
 static inline int16_t accVolSub()   { return gAcidEnvClean ? ACC_VOL[gAccentLvl % 3] : (int16_t)-60; }
 static inline int16_t accRes()      { return ACC_RES[gAccentLvl % 3]; }
 volatile uint8_t  gSound     = 0;
+volatile int32_t  gCzRQ8   = 256;      // CZ: resonance ratio from the CUT pot (Q8, 1x..~6x), envelope adds on top
+volatile int32_t  gCzCapQ8 = 256 * 12; // CZ: highest ratio for this note (keeps the resonance below ~3 kHz)
 volatile uint8_t  gEffect    = 0;
 volatile int16_t  gDecaySpeed= 2;
 int16_t  lastDecaySpeed = 2;  // frozen gDecaySpeed value while mixEditMode is active
@@ -988,6 +997,8 @@ volatile bool    gAcidEnvClean = false;
                                         // match CLASSIC's audible (>60Hz) level; accents go ~3dB above
 volatile int16_t gCombFbQ8 = 0;         // comb feedback 0..243 (Q8), from the RES pot + accent
 static uint16_t  cnt2 = 0, cnt3 = 0;    // SUPERSAW's detuned saws (+/-9 cents)
+static uint16_t  syncCnt = 0;           // SYNC's slave saw (reset each carrier cycle)
+static uint8_t   syncFrac = 0;
 static uint8_t   cnt2Frac = 0, cnt3Frac = 0;
 static uint8_t   subFlip = 0;           // SUB SQUARE: toggles on every carrier wrap = exact octave down, phase-locked
 // PolyBLEP residual, Q15. t = phase (Q16), dt = phase increment per sample,
@@ -1221,6 +1232,8 @@ Sequencer seq = {
 // PATCH SAVE / LOAD  (EEPROM emulated in RP2040 flash)
 // =====================================================================
 #define NUM_SLOTS   4
+#define SLOT_OVL_UNDO   0xFE   // ui.slotOverlaySlot / bmSlotOverlaySlot: UNDO banner
+#define SLOT_OVL_NOUNDO 0xFD   //   "NOTHING TO UNDO"
 #define EEPROM_SIZE 4096  // 3840 -> 4096: + LIVE session block at 3784 (whole session restored at power-on).
                           // 2752 -> 3840: + 1028-byte DRIFT REC full-detail block at 2752 (Ch2AutoHiSave).
                           //   Max for the RP2040 EEPROM emulation is 4096 (one flash sector).
@@ -1337,7 +1350,13 @@ static_assert(CH2X_ADDR + sizeof(Ch2SettingsX) <= 512, "Ch2SettingsX overruns EE
 bool     slotHasData[4]  = {false,false,false,false};
 int8_t   lastLoadedSlot  = -1;   // -1 = none loaded this session
 volatile bool saveCommit = false;
-volatile uint32_t gSaveReqMs = 0;   // millis() of the last save request — SAVE WHILE PLAYING waits for quiet
+volatile uint32_t gSaveReqMs = 0;   // millis() of the last save request
+// SAVE NOW (Dec 2026): pads 8+16 held 1 s, or a slot save. While playing,
+// the flash write only happens on request (the automatic save while playing
+// is gone: its ~50 ms freeze is the likely cause of the occasional squeak).
+// loop1 commits at the next quiet moment in the acid line (max ~1.5 s wait).
+volatile bool    gSaveNowReq = false;
+volatile uint8_t gSaveMsg    = 0;    // 1 SAVING..., 2 SAVED (drawn by loop1 over any screen)
 // DEFERRED FLASH COMMIT. EEPROM.put() only writes the RAM copy, and every
 // load path (loadPatch / loadCh2Patch / bmLoadPatch / chain) reads that same
 // RAM copy via EEPROM.get() — so a save is usable the instant it's made. The
@@ -1524,7 +1543,7 @@ const char* KWNAMES[] = {
 const char* VSTRIP_KEY[8] = {"C","D","Eb","F","G","Ab","Bb","B"};   // (KEY page retired; kept for reference)
 const char* VSTRIP_PAT[8] = {"ROLL","TALK","FUNK","MINI","JUMP","RAVE","POLY","DARK"};
 const char* VSTRIP_OCT[8] = {"CHROM","MAJ","MIN","PENT","BLUES","OCT0","OCT1","OCT2"};
-const char* VSTRIP_SND[8] = {"SAW","SQR","SSAW","PWM","CSAW","CSQR","CSIN","SUBSQ"};
+const char* VSTRIP_SND[8] = {"SAW","SYNC","SSAW","PWM","CSAW","FM","CZ","SUBSQ"};   // Dec 2026: SYNC, FM, CZ replace SQR, CSQR, CSIN (same sound numbers 1, 5, 6)
 const char* VSTRIP_WLK[8] = {"OFF","BNCE","PROG","TURN","LIFT","ROTA","MUTA","RND"};
 const char* VSTRIP_FX[8]  = {"NONE","OCT+","RTRG","STUT","MSTP","mSTP","D7ST","DMST"};
 const char* VSTRIP_PLN[8] = {"1","2","3","4","6","8","12","16"};
@@ -1632,7 +1651,7 @@ struct UI {
   bool     slotOverlay;       // true = show save/load banner
   uint8_t  slotOverlaySlot;   // slot number 0-3
   bool     slotOverlaySave;   // true=save, false=load
-  bool     slotOverlayEmpty;  // true=load of empty slot
+  bool     slotOverlayEmpty;  // true=load of empty slot  (slotOverlaySlot = SLOT_OVL_UNDO / _NOUNDO: UNDO banner)
   bool     slotOverlayCleared;// true=show "ACID SLOTS CLEARED" banner (core1-rendered)
   uint32_t slotOverlayMs;     // millis() when overlay was triggered
   uint8_t  slotProgress;      // 0-100, fill % during hold-to-save
@@ -2570,8 +2589,12 @@ void ch2AutoXFill(Ch2AutoX& x) {
 }
 // Call AFTER the legacy 16-step copy: if this save has no 4-bar block (older
 // firmware), the 16 steps it just loaded become a 1-bar recording.
+void ch2AutoXApply(const Ch2AutoX& x);
 void ch2AutoXLoad(uint8_t i) {
   Ch2AutoX x; EEPROM.get(CH2AUTOX_ADDR(i), x);
+  ch2AutoXApply(x);
+}
+void ch2AutoXApply(const Ch2AutoX& x) {
   ch2RecActive = 0;
   for (uint8_t L = 0; L < 3; L++) ch2TakeLen[L] = 0;
   if (x.valid == CH2AUTOX_VALID && (x.bars == 1 || x.bars == 2 || x.bars == 4)) {
@@ -2798,6 +2821,7 @@ void triggerNote(uint8_t freqIdx, bool accent, bool slideIn, uint8_t slideLen) {
     subFlip     = 0;          // SUB SQUARE starts in phase with the carrier, every note
     acidBlepInvFor(f);        // PolyBLEP width for the new pitch, before its first sample
     cnt2 = 0x5555; cnt3 = 0xAAAA; cnt2Frac = cnt3Frac = 0;   // SUPERSAW: spread start phases, same every note
+    syncCnt = 0; syncFrac = 0;
   }
   // (legato onto the same pitch: tie — touch nothing)
 
@@ -3128,7 +3152,7 @@ void ch2PollLiveGestures() {
     // all — it's a plain tap-select page like ECHO/VERB, dispatched
     // through the ordinary ch2FuncApply path, no hold gesture of its own.)
     if (ch2FuncSel == 5 && ch2GestPad >= 0 && !ch2GestArmed) {
-      ch2LoadEucSlot((uint8_t)ch2GestPad);
+      undoCapture(); ch2LoadEucSlot((uint8_t)ch2GestPad); undoMark();
       ui.dirty = true; ui.valDirty = true; ui.barDirty = true;
     }
     if (ch2XposeSemis || ch2XposeKey >= 0) {
@@ -4018,9 +4042,8 @@ void checkSlots() {
 // these are DRIFT's saved state per numbered slot, only touched by the
 // save/load gesture.
 // =====================================================================
-void saveCh2Patch(uint8_t slot) {
-  if (slot >= NUM_SLOTS) return;
-  Ch2SettingsX c;
+void ch2PatchFill(Ch2SettingsX& c) {
+  memset(&c, 0, sizeof c);   // padding zeroed too: UNDO compares these with memcmp
   c.valid       = CH2_SLOT_VALID;
   c.octave      = ch2Octave;
   c.detuneCents = ch2DetuneCents;
@@ -4036,6 +4059,12 @@ void saveCh2Patch(uint8_t slot) {
   for (uint8_t L=0;L<3;L++) for (uint8_t i=0;i<NUM_STEPS;i++) c.autoVal[L][i] = ch2AutoVal[L][i];
   for (uint8_t i = 0; i < NUM_STEPS; i++) c.stepNote[i] = ch2StepNote[i];
   c.playing = driftPlaying ? 1 : 0;
+}
+
+void saveCh2Patch(uint8_t slot) {
+  if (slot >= NUM_SLOTS) return;
+  Ch2SettingsX c;
+  ch2PatchFill(c);
   EEPROM.put(CH2_SLOT_ADDR(slot), c);
   { Ch2AutoX x; ch2AutoXFill(x); EEPROM.put(CH2AUTOX_ADDR(slot + 1), x); }   // full 4-bar REC
   ch2SlotHasData[slot] = true;
@@ -4055,11 +4084,17 @@ bool ch2PatchWasPlaying(uint8_t slot) {
   return c.playing != 0;
 }
 
+void ch2PatchApply(const Ch2SettingsX& c, const Ch2AutoX& x);
 void loadCh2Patch(uint8_t slot) {
   if (slot >= NUM_SLOTS || !ch2SlotHasData[slot]) return;
   Ch2SettingsX c;
   EEPROM.get(CH2_SLOT_ADDR(slot), c);
   if (c.valid != CH2_SLOT_VALID) return;
+  Ch2AutoX x; EEPROM.get(CH2AUTOX_ADDR(slot + 1), x);
+  ch2PatchApply(c, x);
+}
+// Slot load and UNDO share this. x = the full 4-bar REC that rides with c.
+void ch2PatchApply(const Ch2SettingsX& c, const Ch2AutoX& x) {
   ch2Octave      = constrain(c.octave,      (int8_t)-2,  (int8_t)2);
   ch2DetuneCents = constrain(c.detuneCents, (int16_t)0,  (int16_t)30);
   ch2Sound       = (c.sound >= CH2_NUM_SOUNDS) ? 0 : c.sound;
@@ -4074,7 +4109,7 @@ void loadCh2Patch(uint8_t slot) {
   ch2ApplyEcho();
   ch2AutoRec = c.autoRec;
   for (uint8_t L=0;L<3;L++) for (uint8_t i=0;i<NUM_STEPS;i++) ch2AutoVal[L][i] = c.autoVal[L][i];
-  ch2AutoXLoad(slot + 1);       // full 4-bar REC if this save has it (else the 16 steps above = 1 bar)
+  ch2AutoXApply(x);             // full 4-bar REC if this save has it (else the 16 steps above = 1 bar)
   for (uint8_t i = 0; i < NUM_STEPS; i++) {
     ch2Steps[i]    = (c.steps >> i) & 1;
     ch2StepNote[i] = c.stepNote[i];
@@ -4103,11 +4138,14 @@ void saveAllToSlot(uint8_t slot) {
   saveCh2Patch(slot);   // DRIFT pattern + settings
   bmSavePatch(slot);    // drum beat + kit (BeatMachine2.ino)
   kySavePatch(slot);    // KEYS sound + settings + loop (Keys.ino)
-  saveCommit = true; gSaveReqMs = millis();    // flash write deferred to loop1(), only once stopped
+  saveCommit = true; gSaveReqMs = millis();    // flash write deferred to loop1()
+  gSaveNowReq = true;                          // a slot save is deliberate: write it now, even while playing
   gSlotPendingMask |= (uint8_t)(1 << slot);   // orange dot until it reaches flash
 }
 
+void applyPlayStates(bool wantAcid, bool wantDrift, bool wantDrums);
 void loadAllFromSlot(uint8_t slot) {
+  undoCapture();            // 7+8+1 brings back what was here before this load
   if (slotHasData[slot])    loadPatch(slot);
   if (ch2SlotHasData[slot]) loadCh2Patch(slot);
   if (bmSlotHasData[slot])  bmLoadPatch(slot);
@@ -4122,6 +4160,13 @@ void loadAllFromSlot(uint8_t slot) {
   bool wantAcid  = slotHasData[slot]    ? patchWasPlaying(slot)    : acidPlaying;
   bool wantDrift = ch2SlotHasData[slot] ? ch2PatchWasPlaying(slot) : driftPlaying;
   bool wantDrums = bmSlotHasData[slot]  ? bmPatchWasPlaying(slot)  : bmPlaying;
+  applyPlayStates(wantAcid, wantDrift, wantDrums);
+  undoMark();
+}
+
+// Start/stop acid, DRIFT and drums (and the shared clock) to the wanted states.
+// Used by slot load and by UNDO.
+void applyPlayStates(bool wantAcid, bool wantDrift, bool wantDrums) {
 
   // Shared clock: wanted if ANY of the three ends up playing. Only reset
   // phase/position when actually starting it from fully stopped — mirrors
@@ -4322,6 +4367,72 @@ void sessionService() {
     liveLast = cur; gLivePending = false;
     saveCommit = true; gSaveReqMs = millis();                 // flash write when everything's stopped
   }
+}
+
+// ─── UNDO: pads 7+8+1 (Dec 2026) ───────────────────────────────────────
+// Every action that replaces what you are working on — slot load (from the
+// ACID, DRIFT or drum screen), RIFF, an Acid Walks pattern, DRIFT PATT load and
+// RESET ALL — first copies the whole session here. 7+8+1 brings it back; press
+// it again to go forward to the loaded one (a swap). One step, RAM only: it is
+// gone at power-off.
+// Auditioning: tap riffs (or slots) one after another without changing
+// anything between them, and UNDO still goes back to what you had BEFORE the
+// first one — a load only replaces the undo copy when the session has changed
+// since the previous load (gUndoAfter = the state right after that load).
+extern void kyUndoGet(uint8_t* b);
+extern void bmRollPack(uint8_t* b); extern void bmRollUnpack(const uint8_t* b);
+struct UndoSnap {
+  uint8_t      valid;
+  uint8_t      drums;                          // drums playing
+  LiveBlock    live;                           // acid (with play bit) + MIX + MODE/SETTINGS + drums + KEYS (with loop play state)
+  Ch2SettingsX ch2;                            // DRIFT pattern + sound + settings + play state
+  Ch2AutoX     ch2x;                           // DRIFT REC, 4 bars
+  uint8_t      ch2hi[2][CH2_AUTO_LEN * CH2_SUB];  // DRIFT REC, full detail
+  uint8_t      roll[40];                       // drum ROLL page: REC layer, roll sounds, ROLL/TAP
+};
+static UndoSnap gUndo, gUndoTmp, gUndoAfter;   // ~1.9 KB each, static (not on the stack)
+static void undoBuild(UndoSnap& u) {
+  memset(&u, 0, sizeof u);                     // padding zeroed: undoCapture() compares with memcmp
+  u.valid = 1;
+  u.drums = bmPlaying ? 1 : 0;
+  liveBuild(u.live);
+  patchFill(u.live.acid);                      // again, WITH the play bit this time
+  kyUndoGet(u.live.ky);                        // again, WITH the loop's play state
+  ch2PatchFill(u.ch2);
+  ch2AutoXFill(u.ch2x);
+  memcpy(u.ch2hi, ch2AutoHi, sizeof u.ch2hi);
+  bmRollPack(u.roll);
+}
+static void undoApply(const UndoSnap& u) {
+  bmLiveSet(u.live.bm);                        // same order as sessionLoad(): drums set the tempo...
+  patchApply(u.live.acid);                     // ...acid last, so its tempo wins
+  bmStoredTempo = (float)seq.tempo;
+  kyLiveSet(u.live.ky);
+  mixApply(u.live.mix);
+  filterApply(u.live.filt);
+  ch2PatchApply(u.ch2, u.ch2x);
+  memcpy(ch2AutoHi, u.ch2hi, sizeof ch2AutoHi);   // after ch2PatchApply (it rebuilds this from the 4 bars)
+  bmRollUnpack(u.roll);
+  applyPlayStates((u.live.acid.rrMode & PATCH_PLAYING_BIT) != 0, u.ch2.playing != 0, u.drums != 0);
+  saveMixSettings(); saveFilterSettings();     // EEPROM RAM copy; flash when everything is stopped
+  ui.dirty = true; ui.fullDirty = true; ui.cellsDirty = true; ui.cellIdx = 0;
+  ui.infoDirty = true; ui.valDirty = true; ui.barDirty = true;
+  if (bmMode) bmFullDirty = true;
+}
+void undoCapture() {                           // call BEFORE a load
+  undoBuild(gUndoTmp);
+  if (gUndoAfter.valid && gUndo.valid && memcmp(&gUndoTmp, &gUndoAfter, sizeof gUndoTmp) == 0) return;
+  gUndo = gUndoTmp;
+}
+void undoMark() { undoBuild(gUndoAfter); }     // call AFTER a load
+// 7+8+1. Returns false if there is nothing to undo yet.
+bool undoSwapDo() {
+  if (!gUndo.valid) return false;
+  undoBuild(gUndoTmp);
+  undoApply(gUndo);
+  gUndo = gUndoTmp;                            // press again = back to the loaded one
+  gUndoAfter.valid = 0;                        // the next load copies what is here now
+  return true;
 }
 
 void filterApply(const FilterSettings& f);
@@ -4690,7 +4801,7 @@ void doFuncApply(uint8_t slot) {
       break;
     }
     case FUNC_PAT:
-      loadPreset(slot);
+      undoCapture(); loadPreset(slot); undoMark();   // 7+8+1 = back to your pattern
       break;
     case FUNC_SOUND:
       // ch2's engine select used to hijack this slot whenever ch2SynthMode
@@ -5729,6 +5840,19 @@ void drawSlotOverlay() {
     tft.print(label);
     tft.setTextSize(1); tft.setTextColor(C_GRN);
     tft.setCursor(4, VS_Y+7); tft.print("SLT "); tft.print(ui.slotOverlaySlot+1);
+  } else if (ui.slotOverlaySlot == SLOT_OVL_NOUNDO) {
+    tft.fillRect(0, VS_Y, SW, VS_H, C_BG);
+    tft.drawRect(0, VS_Y, SW, VS_H, C_DGR);
+    tft.setTextSize(1); tft.setTextColor(C_DGR);
+    tft.setCursor(4, VS_Y+7); tft.print("NOTHING TO UNDO");
+  } else if (ui.slotOverlaySlot == SLOT_OVL_UNDO) {
+    tft.fillRect(0, VS_Y, SW, VS_H, 0x0008);
+    tft.drawRect(0, VS_Y, SW, VS_H, C_CYN);
+    tft.setTextSize(2); tft.setTextColor(C_CYN);
+    const char* label = "UNDO";
+    int lw = strlen(label) * 12;
+    tft.setCursor((SW-lw)/2, VS_Y + (VS_H-14)/2);
+    tft.print(label);
   } else {
     tft.fillRect(0, VS_Y, SW, VS_H, 0x0008);
     tft.drawRect(0, VS_Y, SW, VS_H, C_CYN);
@@ -6302,14 +6426,22 @@ void updateAcidVoice() {
     int16_t rk = (int16_t)((1023 - rawResOrig) >> 2);  // 0..255 full travel (reversed: CCW = more)
     gAcidResCoeffQ8 = (int16_t)(20 + (rk * 250) / 255); // coeff 0.08..1.05 (Q8) — into scream
     gResTrim        = (int16_t)(110 - (rk * 50) / 255);  // full body -> trimmed (floor 60) for peak headroom
+    if (gSound == 6) gAcidResCoeffQ8 = (int16_t)((gAcidResCoeffQ8 * 3) / 5);   // CZ: softer RES (it resonates already)
   }
 
   // Envelope volume decay contribution (pre-calc)
   int16_t volSub4  = (gVolSub > 400) ? 100 : (gVolSub >> 2);
 
   switch (gSound) {
-    case 0: case 2: {
-      // SAW / SUPERSAW: the pot used to reach 255 but the filter stops at
+    case 0: case 1: case 2: case 5: case 6: {
+      if (gSound == 6) {   // CZ: CUT sets the resonance (it also opens the filter)
+        gCzRQ8 = 256 + (int32_t)(rawCut >> 2) * 5;                        // 1x .. ~6x (was ~11x: too high, harsh)
+        const uint32_t step = ((uint32_t)aFreqQ8 >> 8) + 1;                // carrier phase step / sample
+        uint32_t cap = (12000UL << 8) / step;                              // resonance <= ~3 kHz (12000/65536*16384)
+        if (cap > 256UL * 12) cap = 256UL * 12; if (cap < 256) cap = 256;
+        gCzCapQ8 = (int32_t)cap;
+      }
+      // SAW / SYNC / SUPERSAW / FM / FOLD: the pot used to reach 255 but the filter stops at
       // gHpCutMax (TONE, default 170), so the top ~30% of CUT barely did
       // anything (only kept the tail open as volSub4 closes it). Rescaled to
       // end 40 above the ceiling: the sweep now keeps moving to the end of
@@ -6319,15 +6451,23 @@ void updateAcidVoice() {
       gCutoff   = max(0, c - volSub4);
       gResonance= mappedRes - 512;
     } break;
-    case 1: case 3:
+    case 3:
       gCutoff   = max(0, mappedCut/4 - volSub4);
       gResonance= mappedRes - 512;
       break;
     case 4:
-      gCutoff   = max(0, mappedCut/4 - volSub4) >> 4;
+      // CSAW (Dec 2026): CUT sets the comb delay over 1..255 samples (a
+      // flanger-like sweep, ~8 kHz down to ~64 Hz). It was 1..15 samples, so
+      // the comb only did anything audible when it rang hard (RES fully one
+      // way). The decay still shortens it a little as the note dies.
+      gCutoff   = constrain((int)(mappedCut >> 2) - (volSub4 >> 1), 1, 255);
       gResonance= mappedRes - 512;
-      goto combFb;
-    case 5: case 6: case 7:
+      {
+        int fb = (rawRes >> 2) + (gEnvRes >> 3);       // same RES direction as the filter sounds (unchanged)
+        gCombFbQ8 = (int16_t)min(fb * 243 / 255, 243);
+      }
+      break;
+    case 7:
       gCutoff   = max(0, mappedCut - volSub4) >> 4;
       gResonance= mappedRes - 512;
     combFb: {
@@ -6417,6 +6557,7 @@ void __not_in_flash_func(acidApplyTrig)() {
     aFreqQ8 = t.fQ8; gFreqQ8End = t.fQ8; gFreqQ8Ramp = 0;
     cnt = 0; cntFrac = 0; subFlip = 0; gBlepInv = t.blepInv;
     cnt2 = 0x5555; cnt3 = 0xAAAA; cnt2Frac = cnt3Frac = 0;
+    syncCnt = 0; syncFrac = 0;
   }
   if (!legato) {
     if (gAcidFiltReset) { filtA = filtB = 0; filtA2 = filtB2 = 0; HA1 = HB1 = HA2 = HB2 = 0; gAcidFiltReset = false; }
@@ -6534,7 +6675,9 @@ void acidFactoryReset() {
 // ─── RESET ALL ──────────────────────────────────────────────────────────
 // Hold pads 1+2 on ACID / DRIFT / DRUMS: under 1 s = PLAY/STOP (on release, as
 // always); 1-4 s = the screen says RELEASE = RESET ALL and letting go resets
-// EVERYTHING; past 4 s it says CANCELLED and letting go does nothing. (KEYS
+// the patterns (acid, DRIFT, drums, KEYS, the drum REC layer) — the acid
+// SETTINGS and MODE pages, MIX EDIT and the roll sounds stay as set; past
+// 4 s it says CANCELLED and letting go does nothing. (KEYS
 // has no reset gesture: pads 1-8 are chords there, and holding two is music.)
 // Replaces the old per-screen resets (acid at 0.5 s, DRIFT 0.5 s, drums 1 s).
 // The 4 save slots, the DRIFT EUC slots and the KEYS slots are kept.
@@ -6545,6 +6688,7 @@ uint8_t resetHoldClass(uint32_t holdMs) {
 extern void bmDoReset(); extern void kyResetAll();
 extern bool bmPatternEditMode;
 void fullSessionReset() {
+  undoCapture();   // 7+8+1 brings the session back
   // everything stops
   acidPlaying = false; driftPlaying = false;
   if (bmPlaying) bmStopDrums();
@@ -6553,18 +6697,18 @@ void fullSessionReset() {
   acidFactoryReset();
   ch2DoReset();
   bmDoReset();
-  // settings pages back to their seeds
-  mixAcidLevel = MIX_UNITY_ACID; mixDriftLevel = MIX_UNITY; mixDrumLevel = MIX_UNITY;
-  recomputeMixGains();
-  gEnvCutNorm = ENV_CUTOFF_NORMAL; gEnvDecayDiv = ENV_DECAY_NORMAL; gHpCutMax = ACID_HP_CUT_MAX;
-  gAcidEnvClean = false; gSynthSwing = 0;
-  gAcidDriveOn = false; gAccSweepOn = true; gAccentLvl = 1; gAccSweep = 0;
+  // KEPT (Dec 2026): the acid SETTINGS page (DPTH/TONE/SPD), the MODE page
+  // (swing, CLASSIC/CLEAN, accent sweep/strength, DRIVE) and the MIX EDIT
+  // levels. Those are how the box is set up, not the music: a reset clears
+  // the patterns only.
+  gAccSweep = 0;
   setEditMode = false; mixEditMode = false; funcMode = false; funcSel = FUNC_NONE;
   // and straight into the EEPROM RAM copy (flash once everything's stopped)
-  saveMixSettings(); saveFilterSettings(); saveCh2Settings();
+  saveCh2Settings();
   liveForceSave = true;
   ui.dirty = true; ui.fullDirty = true; ui.infoDirty = true; ui.barDirty = true;
   if (bmMode) bmFullDirty = true;
+  undoMark();
 }
 
 void updateControl() {
@@ -6576,6 +6720,20 @@ void updateControl() {
     if (b) { if (!both) { both = true; bothSince = millis(); } pr = resetHoldClass(millis() - bothSince); }
     else both = false;
     if (pr != gResetPrompt) gResetPrompt = pr;
+  }
+  {  // SAVE NOW: pads 8+16 held 1 s (read raw — every screen except KEYS)
+    static bool both = false, fired = false; static uint32_t bothSince = 0;
+    const bool b = !kyMode && !(bmMode && bmPatternEditMode)
+                 && digitalRead(PAD_PINS[7]) == LOW && digitalRead(PAD_PINS[15]) == LOW;
+    if (b) {
+      if (!both) { both = true; fired = false; bothSince = millis(); }
+      if (!fired && millis() - bothSince >= 1000) {
+        fired = true;
+        saveCh2Settings();          // DRIFT's current state → EEPROM RAM copy now
+        liveForceSave = true;       // the session block too (loop1, sessionService)
+        gSaveNowReq = true; gSaveMsg = 1;
+      }
+    } else both = false;
   }
   {  // DRIFT's current state → EEPROM RAM copy once a second (was only on leaving
      // the DRIFT screen). saveCh2Settings() skips the put when nothing changed.
@@ -7171,6 +7329,24 @@ void updateControl() {
         if (i == LAYER_PAD_C) p11Deferred = false;  // fresh press — stale defer state dies here
         pLastPotStep[i]=noteEditPotStep;
 
+        // UNDO: pad 1 while 7+8 are held (ACID and DRIFT screens; the drum
+        // screen has the same in BeatMachine2.ino). pChord eats pad 1's release,
+        // so it does not also toggle step 1 or apply value 1 of a FUNC page.
+        // SAVE NOW chord (pads 8+16, see updateControl): neither pad does its
+        // own job — pChord eats both releases.
+        if ((i == 7 && pState[15]) || (i == 15 && pState[7])) {
+          pChord[7] = pChord[15] = true;
+          continue;
+        }
+        if (i == PAD_PLAY_A && pState[PAD_FUNC_A] && pState[PAD_FUNC_B] && !pState[PAD_PLAY_B]) {
+          pChord[i] = true;
+          const bool did = undoSwapDo();
+          ui.slotOverlay = true; ui.slotOverlaySave = false; ui.slotOverlayEmpty = false;
+          ui.slotOverlaySlot = did ? SLOT_OVL_UNDO : SLOT_OVL_NOUNDO;
+          ui.slotOverlayMs = now; ui.infoDirty = true;
+          continue;  // skip all other pad actions
+        }
+
         // PLAY chord (pads 1+2)
         if ((i==PAD_PLAY_A && pState[PAD_PLAY_B]) ||
             (i==PAD_PLAY_B && pState[PAD_PLAY_A])) {
@@ -7350,7 +7526,7 @@ void updateControl() {
         // first press (pad 7) would fire loadWalk(6)=SPASTK before pad 8
         // is pressed and the chord is recognised.
         else if (walksMode && !funcMode) {
-          if (i < 8 && i != PAD_FUNC_A && i != PAD_FUNC_B) loadWalk(i);
+          if (i < 8 && i != PAD_FUNC_A && i != PAD_FUNC_B) { undoCapture(); loadWalk(i); undoMark(); }
         }
         // FUNC mode input
         else if (funcMode) {
@@ -7562,7 +7738,7 @@ void updateControl() {
         else if (walksMode && !funcMode && (i == PAD_FUNC_A || i == PAD_FUNC_B)) {
           // Pads 7/8 release without a FUNC chord having formed — treat as
           // a normal walks pattern-select tap (pad 7=SPASTK, pad 8=PACIFC)
-          loadWalk(i);
+          undoCapture(); loadWalk(i); undoMark();
         }
         else {
           doPadRelease(i);
@@ -7806,7 +7982,7 @@ static inline uint8_t __not_in_flash_func(computeAcidSample)() {
     uint32_t acc = (uint32_t)cntFrac + (uint32_t)aFreqQ8;
     cnt     += (uint16_t)(acc >> 8);
     cntFrac  = (uint8_t)acc;
-    if (cnt < prev) subFlip ^= 1;   // carrier wrapped
+    if (cnt < prev) { subFlip ^= 1; syncCnt = 0; syncFrac = 0; }   // carrier wrapped (SYNC: slave restarts)
   }
   int16_t o = 0;
   uint8_t rawOut = 128;
@@ -7818,9 +7994,16 @@ static inline uint8_t __not_in_flash_func(computeAcidSample)() {
     case 0:  // SAW + LPF
       o = acidSaw(cnt, inc, inv);
       goto lpf;
-    case 1:  // SQR + LPF
-      o = acidSqr(cnt, inc, inv);
+    case 1: {  // SYNC + LPF (Dec 2026, replaces SQR) — hard-sync: a slave saw
+      // runs 1.5x..~4.5x faster and restarts every carrier cycle. The 303
+      // envelope sweeps the ratio, so each note starts bright and "talking"
+      // and falls back as it decays. Accents sweep further.
+      const uint32_t rQ8 = 384u + (uint32_t)gEnvCutoff * 3u;            // 1.5x .. 4.5x
+      const uint32_t si  = ((aFreqQ8 >> 4) * rQ8) >> 4;                 // slave step, Q8 (no overflow)
+      uint32_t as = (uint32_t)syncFrac + si; syncCnt += (uint16_t)(as >> 8); syncFrac = (uint8_t)as;
+      o = (int16_t)((((int32_t)(syncCnt >> 8) - 128) * 7) >> 3);
       goto lpf;
+    }
     case 2: {  // SUPERSAW + LPF — three saws, centre one exact, the others +/-9 cents
       const int32_t dq = (aFreqQ8 * 85) >> 14;          // 2^(9/1200)-1 = 0.0052 ~ 85/16384
       uint32_t a2 = (uint32_t)cnt2Frac + (uint32_t)(aFreqQ8 + dq); cnt2 += (uint16_t)(a2 >> 8); cnt2Frac = (uint8_t)a2;
@@ -7919,14 +8102,35 @@ static inline uint8_t __not_in_flash_func(computeAcidSample)() {
     case 4:  // CSAW + COMB
       o = acidSaw(cnt, inc, inv);
       goto comb;
-    case 5:  // CSQR + COMB
-      o = acidSqr(cnt, inc, inv);
-      goto comb;
-    case 6:  // CSIN + COMB
-      o = (int16_t)sinetable[cnt >> 8] - 128;
-      goto comb;
     case 7:  // NOISE + COMB
       o = (int16_t)noisetable[(cnt >> 10) & 63] - 128;
+      goto comb;
+    case 5: {  // FM + LPF (Dec 2026, replaces CSQR) — 2-operator FM, modulator
+      // an octave up (ratio 2:1). The 303 envelope sets the FM depth: each
+      // note starts as a bright, growling metallic tone and settles to a round
+      // one as it decays.
+      const int32_t mod = (int32_t)sinetable[(uint8_t)(cnt >> 7)] - 128;     // 2x the carrier phase
+      const int32_t idx = 40 + (int32_t)gEnvCutoff;                         // FM depth
+      const uint8_t ph  = (uint8_t)((cnt >> 8) + ((mod * idx) >> 6));
+      o = (int16_t)sinetable[ph] - 128;
+      goto lpf;
+    }
+    case 6: {  // CZ + LPF (Dec 2026, replaces CSIN) — Casio CZ-style phase
+      // distortion "resonance" wave: a cosine at R x the note's frequency,
+      // restarted every cycle and faded out by a falling saw window. R moves
+      // like a resonant filter sweep, so it "talks" without the filter: CUT
+      // sets R, the 303 envelope pushes it up at each note. Capped per note so
+      // the resonance stays below ~3 kHz (no whistle on high notes). The filter's
+      // RES is softer on CZ (x0.6): CZ is resonant already, and full RES on
+      // top of it was harsh.
+      int32_t r = gCzRQ8 + (int32_t)gEnvCutoff * 6;
+      if (r > gCzCapQ8) r = gCzCapQ8;
+      const uint32_t rp  = ((uint32_t)cnt * (uint32_t)r) >> 8;            // resonance phase (cnt units)
+      const int32_t  cs  = (int32_t)sinetable[(uint8_t)((rp >> 8) + 64)] - 128;   // cosine: starts at its peak
+      const int32_t  win = 255 - (int32_t)(cnt >> 8);                     // saw window 255 -> 0
+      o = (int16_t)((cs * win) >> 8);
+      goto lpf;
+    }
       comb: {
         // Feedback comb, v2. The delay line now holds the SIGNED, pre-envelope
         // signal: it used to store the final 0-255 output, so every pass fed
@@ -8645,34 +8849,31 @@ void loop1() {
     uint32_t nowC = millis();
     if (seq.running) {
       wasRunning = true;
-      // SAVE WHILE PLAYING (Dec 2026). A flash write freezes both cores for
+      // SAVE NOW while playing (Dec 2026). A flash write freezes both cores for
       // ~50 ms. GP2 (drums/DRIFT/KEYS) rides that out on its 125 ms DMA buffer
       // (pre-filled first); GP15 (acid) just holds its last level — inaudible
-      // ONLY if acid is silent then. So while running, the commit waits for:
-      // nothing new for 1 s (on top of the session's own 2 s settle, ~3 s after
-      // your last tweak), acid stopped or in a rest/decayed gap with >= 70 ms
-      // before its next step, and >= 30 s since the last while-playing commit
-      // (one fixed flash sector, no wear levelling: <= 120 erases an hour).
-      // A line with no gaps at all saves when you stop acid. Not in sync mode
-      // (GP15 carries everything there).
-      static uint32_t lastRunCommitMs = 0;
-      if (saveCommit && !gLivePending && !syncMode
-          && !ch2Recording && !ch2RecActive          // never inside a DRIFT REC take
-          && nowC - gSaveReqMs >= 2000               // DRIFT saves land every 1 s while it changes
-          && (lastRunCommitMs == 0 || nowC - lastRunCommitMs >= 30000)) {
+      // only if acid is silent then. So the commit waits for acid to be stopped
+      // or in a rest/decayed gap with >= 70 ms to its next step — or gives up
+      // waiting after 1.5 s (you asked for it). There is no AUTOMATIC save
+      // while playing any more: the periodic one was the likely squeak. Changes
+      // reach flash when everything stops (below), or with pads 8+16.
+      static uint32_t nowReqMs = 0;
+      if (gSaveNowReq && !gLivePending && !liveForceSave) {
+        if (!nowReqMs) nowReqMs = nowC ? nowC : 1;
         auto acidQuiet = []() -> bool {
           if (!acidPlaying) return true;
           return gVolSub >= 400 && !gAcidTrigCnt
               && (int32_t)(seq.lastUs + seq.interval - micros()) >= 70000;
         };
-        if (acidQuiet()) {
+        const bool late = (nowC - nowReqMs) >= 1500;
+        if (late || acidQuiet()) {
           bmFillDrumBufferMax();            // GP2: full buffer before the freeze
-          if (acidQuiet() && saveCommit) {  // (the pre-fill took a few ms — re-check)
-            saveCommit = false;
-            EEPROM.commit();
-            lastRunCommitMs = millis();
+          if (late || acidQuiet()) {        // (the pre-fill took a few ms — re-check)
+            if (saveCommit) { saveCommit = false; EEPROM.commit(); }
             gSlotPendingMask = 0;
             gCommitDone = true;
+            gSaveNowReq = false; nowReqMs = 0;
+            if (gSaveMsg == 1) gSaveMsg = 2;
           }
           bmFillDrumBuffer();
         }
@@ -8680,12 +8881,17 @@ void loop1() {
     }
     else {
       if (wasRunning) { wasRunning = false; stoppedSinceMs = nowC; }
-      if (saveCommit && (nowC - stoppedSinceMs) >= COMMIT_IDLE_MS) {
+      if (saveCommit && ((nowC - stoppedSinceMs) >= COMMIT_IDLE_MS || gSaveNowReq)
+          && !gLivePending && !liveForceSave) {
         saveCommit = false;
         EEPROM.commit();
         gSlotPendingMask = 0;
         gCommitDone = true;      // repaint dots: orange -> yellow
         bmFillDrumBuffer();
+      }
+      if (gSaveNowReq && !saveCommit && !gLivePending && !liveForceSave) {
+        gSaveNowReq = false;
+        if (gSaveMsg == 1) gSaveMsg = 2;
       }
     }
   }
@@ -8719,9 +8925,29 @@ void loop1() {
       if (bmMode) bmFullDirty = true; else if (kyMode) kyFullDirty = true; else ui.fullDirty = true;
     }
   }
+  {  // SAVE NOW message (gSaveMsg): SAVING... then SAVED for 0.8 s
+    static uint8_t shown = 0; static uint32_t savedMs = 0;
+    const uint8_t m = gSaveMsg;
+    if (m && !gResetPrompt) {
+      if (m != shown) {
+        shown = m; if (m == 2) savedMs = millis();
+        bmFillDrumBuffer();
+        tft.fillRect(80, 100, 160, 40, m == 2 ? 0x0320 : C_DGR);
+        tft.drawRect(80, 100, 160, 40, C_WHT);
+        tft.setTextSize(2); tft.setTextColor(C_WHT);
+        tft.setCursor(m == 2 ? 124 : 106, 112); tft.print(m == 2 ? "SAVED" : "SAVING");
+        tft.setTextSize(1);
+        bmFillDrumBuffer();
+      }
+      if (m == 2 && millis() - savedMs >= 800) gSaveMsg = 0;
+    } else if (shown && !m) {
+      shown = 0;
+      if (bmMode) bmFullDirty = true; else if (kyMode) kyFullDirty = true; else ui.fullDirty = true;
+    }
+  }
   {  // SAVED dot, top-right on every screen. GREEN = everything is in flash, safe
-     // to switch off. ORANGE = changes not in flash yet: they get there ~2 s
-     // after they stop changing, once everything's been stopped for a moment.
+     // to switch off. ORANGE = changes not in flash yet: they get there when
+     // everything has been stopped for a moment, or now with pads 8+16.
     static int8_t shownSaved = -1; static uint32_t dotMs = 0;
     const int8_t saved = (!saveCommit && !gLivePending) ? 1 : 0;
     if (!gResetPrompt && (saved != shownSaved || millis() - dotMs >= 500)) {  // repaint: screens may clear the corner

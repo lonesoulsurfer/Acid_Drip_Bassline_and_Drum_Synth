@@ -2,6 +2,19 @@
 
 Each section is one firmware version. When the number in the `VERSION` file changes on `main`, GitHub publishes a release automatically. The section for that version becomes the release notes.
 
+## 6.1.0
+
+Firmware V6, update. It runs on the same board (hardware version 2). Your saves stay.
+
+- **UNDO (pads 7+8 + tap pad 1):** go back to before the last slot load, RIFF, Acid Walks pattern, DRIFT PATT load or RESET ALL. Push again to redo.
+- **Save now (pads 8+16, hold 1 s):** saves while Acid Drip plays. There is no automatic save while playing any more: the 50 ms flash write could make a short squeak. Acid Drip still saves automatically when everything is stopped.
+- **RESET ALL** now keeps the acid SETTINGS and MODE pages, the MIX EDIT levels and the drum roll sounds. It resets the patterns.
+- **New acid sounds:** SYNC (hard-sync saw), FM (2-operator FM) and CZ (Casio CZ-style phase distortion) replace SQR, CSQR and CSIN. Saves that used the old sounds now play the new ones.
+- **CSAW:** CUT now sweeps the comb at every RES setting.
+- **Drums, ROLL replaces FILL (FUNC, pad 16):** play kick, snare, clap, hat and tom by hand on the 1/16 grid. ROLL or TAP mode, a 2-bar REC layer that loops over the pattern, and a separate roll sound for each drum on the pots.
+- **Drums:** pattern 16 now loads when you release the pad.
+- **Display:** no more flashing of the strips on the drum FUNC pages when you turn the pots or tap pads.
+
 ## 6.0.0
 
 Firmware V6. It runs on the same board as V5 (hardware version 2).
