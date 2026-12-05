@@ -50,7 +50,7 @@
  *             knob), 4-5 acid env CLASSIC/CLEAN, 6 accent sweep on/off,
  *             7 accent strength LOW/MED/HIGH, 8 DRIVE (into the filter)
  *   10 RIFF   ROLL TALK FUNK MINI JUMP RAVE POLY DARK
- *   11 SOUND  SAW SYNC SSAW PWM CSAW FM FOLD SUBSQ
+ *   11 SOUND  SAW SYNC SSAW PWM CSAW FM CZ SUBSQ
  *   12 WALK   OFF BOUNCE PROG TURN LIFT ROTATE MUTATE RANDOM
  *   13 FX     FX ASSIGN: pick an effect on pads 1-8 (None, Oct Up,
  *             Retrigger, Stutter, Maj/Min/Dom7/Dim Step), then tap steps
@@ -796,7 +796,7 @@ const int soundRange[11][4] = {
   {670,270,  80,1020},   // 3  NOISE+LPF
   {1020,250, 0,1020},    // 4  CSAW  — RES reversed
   {718,200,  70,1020},   // 5  FM+LPF   (was CSQR)
-  {718,200,  70,1020},   // 6  FOLD+LPF (was CSIN)
+  {718,200,  70,1020},   // 6  CZ+LPF   (was CSIN, then FOLD)
   {1023,0,   0,1023},    // 7  NOISE+COMB — RES reversed (CUT was 1023,0: fixed)
   {1023,0,   0,1023},    // 8  PWM
   {1023,0,   0,1023},    // 9  SUB SQUARE — RES=filter resonance(reversed), CUT=sub mix
@@ -928,7 +928,8 @@ static inline int16_t accEnvCut()   { return (int16_t)min(((int)gEnvCutNorm * AC
 static inline int16_t accVolSub()   { return gAcidEnvClean ? ACC_VOL[gAccentLvl % 3] : (int16_t)-60; }
 static inline int16_t accRes()      { return ACC_RES[gAccentLvl % 3]; }
 volatile uint8_t  gSound     = 0;
-volatile int16_t  gFoldDriveQ8 = 256;   // FOLD: fold drive from the CUT pot (Q8, 1x..~9.5x), envelope adds on top
+volatile int32_t  gCzRQ8   = 256;      // CZ: resonance ratio from the CUT pot (Q8, 1x..~11x), envelope adds on top
+volatile int32_t  gCzCapQ8 = 256 * 16; // CZ: highest ratio for this note (keeps the resonance below ~6 kHz)
 volatile uint8_t  gEffect    = 0;
 volatile int16_t  gDecaySpeed= 2;
 int16_t  lastDecaySpeed = 2;  // frozen gDecaySpeed value while mixEditMode is active
@@ -1542,7 +1543,7 @@ const char* KWNAMES[] = {
 const char* VSTRIP_KEY[8] = {"C","D","Eb","F","G","Ab","Bb","B"};   // (KEY page retired; kept for reference)
 const char* VSTRIP_PAT[8] = {"ROLL","TALK","FUNK","MINI","JUMP","RAVE","POLY","DARK"};
 const char* VSTRIP_OCT[8] = {"CHROM","MAJ","MIN","PENT","BLUES","OCT0","OCT1","OCT2"};
-const char* VSTRIP_SND[8] = {"SAW","SYNC","SSAW","PWM","CSAW","FM","FOLD","SUBSQ"};   // Dec 2026: SYNC, FM, FOLD replace SQR, CSQR, CSIN (same sound numbers 1, 5, 6)
+const char* VSTRIP_SND[8] = {"SAW","SYNC","SSAW","PWM","CSAW","FM","CZ","SUBSQ"};   // Dec 2026: SYNC, FM, CZ replace SQR, CSQR, CSIN (same sound numbers 1, 5, 6)
 const char* VSTRIP_WLK[8] = {"OFF","BNCE","PROG","TURN","LIFT","ROTA","MUTA","RND"};
 const char* VSTRIP_FX[8]  = {"NONE","OCT+","RTRG","STUT","MSTP","mSTP","D7ST","DMST"};
 const char* VSTRIP_PLN[8] = {"1","2","3","4","6","8","12","16"};
@@ -6432,7 +6433,13 @@ void updateAcidVoice() {
 
   switch (gSound) {
     case 0: case 1: case 2: case 5: case 6: {
-      if (gSound == 6) gFoldDriveQ8 = (int16_t)(256 + (rawCut >> 2) * 8);   // FOLD: CUT also drives the folder
+      if (gSound == 6) {   // CZ: CUT sets the resonance (it also opens the filter)
+        gCzRQ8 = 256 + (int32_t)(rawCut >> 2) * 10;                       // 1x .. ~11x
+        const uint32_t step = ((uint32_t)aFreqQ8 >> 8) + 1;                // carrier phase step / sample
+        uint32_t cap = (24000UL << 8) / step;                              // resonance <= ~6 kHz (24000/65536*16384)
+        if (cap > 256UL * 24) cap = 256UL * 24; if (cap < 256) cap = 256;
+        gCzCapQ8 = (int32_t)cap;
+      }
       // SAW / SYNC / SUPERSAW / FM / FOLD: the pot used to reach 255 but the filter stops at
       // gHpCutMax (TONE, default 170), so the top ~30% of CUT barely did
       // anything (only kept the tail open as volSub4 closes it). Rescaled to
@@ -8099,16 +8106,18 @@ static inline uint8_t __not_in_flash_func(computeAcidSample)() {
       o = (int16_t)sinetable[ph] - 128;
       goto lpf;
     }
-    case 6: {  // FOLD + LPF (Dec 2026, replaces CSIN) — wavefolder: a triangle is
-      // driven and folded back on itself. CUT sets the drive (1x..~9x, it
-      // also opens the filter, so the folds are heard) and the 303 envelope
-      // adds up to ~4x more on each note, so the harmonics open on the note
-      // and close as it decays.
-      const int32_t t   = (int32_t)(cnt >> 7);                              // 0..511
-      const int32_t tri = (t < 256) ? (t - 128) : (383 - t);                // -128..127
-      const int32_t g   = (int32_t)gFoldDriveQ8 + (int32_t)gEnvCutoff * 4;  // CUT drive + envelope (Q8)
-      const int32_t u   = (((tri * g) >> 8) + 128) & 511;                   // fold (period 512)
-      o = (int16_t)((u < 256) ? (u - 128) : (383 - u));
+    case 6: {  // CZ + LPF (Dec 2026, replaces CSIN) — Casio CZ-style phase
+      // distortion "resonance" wave: a cosine at R x the note's frequency,
+      // restarted every cycle and faded out by a falling saw window. R moves
+      // like a resonant filter sweep, so it "talks" without the filter: CUT
+      // sets R, the 303 envelope pushes it up at each note. Capped per note so
+      // the resonance stays below ~6 kHz (no aliasing whistle on high notes).
+      int32_t r = gCzRQ8 + (int32_t)gEnvCutoff * 10;
+      if (r > gCzCapQ8) r = gCzCapQ8;
+      const uint32_t rp  = ((uint32_t)cnt * (uint32_t)r) >> 8;            // resonance phase (cnt units)
+      const int32_t  cs  = (int32_t)sinetable[(uint8_t)((rp >> 8) + 64)] - 128;   // cosine: starts at its peak
+      const int32_t  win = 255 - (int32_t)(cnt >> 8);                     // saw window 255 -> 0
+      o = (int16_t)((cs * win) >> 8);
       goto lpf;
     }
       comb: {
