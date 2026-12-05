@@ -928,8 +928,8 @@ static inline int16_t accEnvCut()   { return (int16_t)min(((int)gEnvCutNorm * AC
 static inline int16_t accVolSub()   { return gAcidEnvClean ? ACC_VOL[gAccentLvl % 3] : (int16_t)-60; }
 static inline int16_t accRes()      { return ACC_RES[gAccentLvl % 3]; }
 volatile uint8_t  gSound     = 0;
-volatile int32_t  gCzRQ8   = 256;      // CZ: resonance ratio from the CUT pot (Q8, 1x..~11x), envelope adds on top
-volatile int32_t  gCzCapQ8 = 256 * 16; // CZ: highest ratio for this note (keeps the resonance below ~6 kHz)
+volatile int32_t  gCzRQ8   = 256;      // CZ: resonance ratio from the CUT pot (Q8, 1x..~6x), envelope adds on top
+volatile int32_t  gCzCapQ8 = 256 * 12; // CZ: highest ratio for this note (keeps the resonance below ~3 kHz)
 volatile uint8_t  gEffect    = 0;
 volatile int16_t  gDecaySpeed= 2;
 int16_t  lastDecaySpeed = 2;  // frozen gDecaySpeed value while mixEditMode is active
@@ -6426,6 +6426,7 @@ void updateAcidVoice() {
     int16_t rk = (int16_t)((1023 - rawResOrig) >> 2);  // 0..255 full travel (reversed: CCW = more)
     gAcidResCoeffQ8 = (int16_t)(20 + (rk * 250) / 255); // coeff 0.08..1.05 (Q8) — into scream
     gResTrim        = (int16_t)(110 - (rk * 50) / 255);  // full body -> trimmed (floor 60) for peak headroom
+    if (gSound == 6) gAcidResCoeffQ8 = (int16_t)((gAcidResCoeffQ8 * 3) / 5);   // CZ: softer RES (it resonates already)
   }
 
   // Envelope volume decay contribution (pre-calc)
@@ -6434,10 +6435,10 @@ void updateAcidVoice() {
   switch (gSound) {
     case 0: case 1: case 2: case 5: case 6: {
       if (gSound == 6) {   // CZ: CUT sets the resonance (it also opens the filter)
-        gCzRQ8 = 256 + (int32_t)(rawCut >> 2) * 10;                       // 1x .. ~11x
+        gCzRQ8 = 256 + (int32_t)(rawCut >> 2) * 5;                        // 1x .. ~6x (was ~11x: too high, harsh)
         const uint32_t step = ((uint32_t)aFreqQ8 >> 8) + 1;                // carrier phase step / sample
-        uint32_t cap = (24000UL << 8) / step;                              // resonance <= ~6 kHz (24000/65536*16384)
-        if (cap > 256UL * 24) cap = 256UL * 24; if (cap < 256) cap = 256;
+        uint32_t cap = (12000UL << 8) / step;                              // resonance <= ~3 kHz (12000/65536*16384)
+        if (cap > 256UL * 12) cap = 256UL * 12; if (cap < 256) cap = 256;
         gCzCapQ8 = (int32_t)cap;
       }
       // SAW / SYNC / SUPERSAW / FM / FOLD: the pot used to reach 255 but the filter stops at
@@ -8111,8 +8112,10 @@ static inline uint8_t __not_in_flash_func(computeAcidSample)() {
       // restarted every cycle and faded out by a falling saw window. R moves
       // like a resonant filter sweep, so it "talks" without the filter: CUT
       // sets R, the 303 envelope pushes it up at each note. Capped per note so
-      // the resonance stays below ~6 kHz (no aliasing whistle on high notes).
-      int32_t r = gCzRQ8 + (int32_t)gEnvCutoff * 10;
+      // the resonance stays below ~3 kHz (no whistle on high notes). The filter's
+      // RES is softer on CZ (x0.6): CZ is resonant already, and full RES on
+      // top of it was harsh.
+      int32_t r = gCzRQ8 + (int32_t)gEnvCutoff * 6;
       if (r > gCzCapQ8) r = gCzCapQ8;
       const uint32_t rp  = ((uint32_t)cnt * (uint32_t)r) >> 8;            // resonance phase (cnt units)
       const int32_t  cs  = (int32_t)sinetable[(uint8_t)((rp >> 8) + 64)] - 128;   // cosine: starts at its peak
