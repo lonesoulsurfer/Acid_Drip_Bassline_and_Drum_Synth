@@ -359,6 +359,7 @@ byte     bmTapIdx = 0;
 
 bool     bmPState[16]={}, bmPLast[16]={}, bmPChord[16]={}, bmPLong[16]={};
 uint32_t bmPDeb[16]={}, bmPDown[16]={};
+bool     bmP16Deferred = false;  // pad 16 pressed: pattern 16 selects on release (8+16 = SAVE NOW)
 bool     bmP11Deferred = false;  // pad 11 (index 10) pressed while 9/10 held —
                                   // beat-select deferred to release; see the
                                   // pad-scan press/release handlers below and
@@ -1485,6 +1486,17 @@ void bmUpdateControl(){
             bmP11Deferred = true;
             continue;
           }
+          // SAVE NOW chord (pads 8+16, main sketch updateControl): neither
+          // pad does its own job — bmPChord eats both releases.
+          else if((i==7 && bmPState[15]) || (i==15 && bmPState[7])){
+            bmPChord[7]=bmPChord[15]=true; bmP16Deferred=false;
+            continue;
+          }
+          // Pad 16 selects its pattern on RELEASE (8+16 may be forming)
+          else if(i==15 && !bmFuncMode){
+            bmP16Deferred=true;
+            continue;
+          }
           // Normal mode pads
           else if(i<8){
             // Pads 1-8: select drum, immediately show its values in the bar strip
@@ -1570,6 +1582,13 @@ void bmUpdateControl(){
         // never elapsed before 11 came back up), replay the beat-select
         // pad 11's press would have done, so a genuine tap through a
         // near-miss chord attempt still works.
+        if(i==15 && bmP16Deferred && !bmPChord[i] && !bmPatternEditMode){
+          bmP16Deferred = false;
+          if(!bmFuncMode){
+            bmStoredBeat=15; bmApplyBeat();
+            bmPadsDirty=true; bmInfoDirty=true; bmGridDirty=true;
+          }
+        }
         if(i==10 && bmP11Deferred && !bmPChord[i] && !bmPatternEditMode){
           bmP11Deferred = false;
           if(!bmFuncMode){

@@ -34,6 +34,7 @@
  *   7+8       FUNC mode on/off (also exits FX assign)
  *   7+8 held + tap pad 3-6   load slot 1-4 (acid + DRIFT + drums + KEYS)
  *   7+8 held + hold pad 3-6  save slot 1-4 (1 s)
+ *   8+16 hold 1 s            SAVE NOW (also while playing). Not on KEYS.
  *   7+8 held + tap pad 1     UNDO the last load / riff / walk / PATT /
  *                            reset (tap again = redo). Not on KEYS.
  *   1+9       acid SETTINGS page: CUT = DPTH (env depth), RES = TONE
@@ -66,8 +67,9 @@
  *   The whole session (patterns, sounds, tempo, MODE/settings, MIX, drums,
  *   KEYS, DRIFT) is saved automatically and restored at power-on, stopped.
  *   Dot top-right: GREEN = saved, safe to switch off; ORANGE = not yet.
- *   It saves ~3 s after you stop tweaking — while playing too, in acid's
- *   gaps (at most every 30 s) — or ~1 s after everything is stopped.
+ *   It saves when everything is stopped (~1 s after). While playing, hold
+ *   pads 8+16 for 1 s to save (SAVING... / SAVED). A slot save also writes
+ *   at once.
  *
  * WIRING (current board — next revision moves TFT RST to RUN, SYNC to GP8)
  *   TFT   : SCK=GP6, SDA=GP7, RST=GP8, DC=GP10, CS=GP13
@@ -1346,7 +1348,13 @@ static_assert(CH2X_ADDR + sizeof(Ch2SettingsX) <= 512, "Ch2SettingsX overruns EE
 bool     slotHasData[4]  = {false,false,false,false};
 int8_t   lastLoadedSlot  = -1;   // -1 = none loaded this session
 volatile bool saveCommit = false;
-volatile uint32_t gSaveReqMs = 0;   // millis() of the last save request — SAVE WHILE PLAYING waits for quiet
+volatile uint32_t gSaveReqMs = 0;   // millis() of the last save request
+// SAVE NOW (Dec 2026): pads 8+16 held 1 s, or a slot save. While playing,
+// the flash write only happens on request (the automatic save while playing
+// is gone: its ~50 ms freeze is the likely cause of the occasional squeak).
+// loop1 commits at the next quiet moment in the acid line (max ~1.5 s wait).
+volatile bool    gSaveNowReq = false;
+volatile uint8_t gSaveMsg    = 0;    // 1 SAVING..., 2 SAVED (drawn by loop1 over any screen)
 // DEFERRED FLASH COMMIT. EEPROM.put() only writes the RAM copy, and every
 // load path (loadPatch / loadCh2Patch / bmLoadPatch / chain) reads that same
 // RAM copy via EEPROM.get() — so a save is usable the instant it's made. The
@@ -4128,7 +4136,8 @@ void saveAllToSlot(uint8_t slot) {
   saveCh2Patch(slot);   // DRIFT pattern + settings
   bmSavePatch(slot);    // drum beat + kit (BeatMachine2.ino)
   kySavePatch(slot);    // KEYS sound + settings + loop (Keys.ino)
-  saveCommit = true; gSaveReqMs = millis();    // flash write deferred to loop1(), only once stopped
+  saveCommit = true; gSaveReqMs = millis();    // flash write deferred to loop1()
+  gSaveNowReq = true;                          // a slot save is deliberate: write it now, even while playing
   gSlotPendingMask |= (uint8_t)(1 << slot);   // orange dot until it reaches flash
 }
 
@@ -6693,6 +6702,20 @@ void updateControl() {
     else both = false;
     if (pr != gResetPrompt) gResetPrompt = pr;
   }
+  {  // SAVE NOW: pads 8+16 held 1 s (read raw — every screen except KEYS)
+    static bool both = false, fired = false; static uint32_t bothSince = 0;
+    const bool b = !kyMode && !(bmMode && bmPatternEditMode)
+                 && digitalRead(PAD_PINS[7]) == LOW && digitalRead(PAD_PINS[15]) == LOW;
+    if (b) {
+      if (!both) { both = true; fired = false; bothSince = millis(); }
+      if (!fired && millis() - bothSince >= 1000) {
+        fired = true;
+        saveCh2Settings();          // DRIFT's current state → EEPROM RAM copy now
+        liveForceSave = true;       // the session block too (loop1, sessionService)
+        gSaveNowReq = true; gSaveMsg = 1;
+      }
+    } else both = false;
+  }
   {  // DRIFT's current state → EEPROM RAM copy once a second (was only on leaving
      // the DRIFT screen). saveCh2Settings() skips the put when nothing changed.
     static uint32_t lastCh2Save = 0;
@@ -7290,6 +7313,12 @@ void updateControl() {
         // UNDO: pad 1 while 7+8 are held (ACID and DRIFT screens; the drum
         // screen has the same in BeatMachine2.ino). pChord eats pad 1's release,
         // so it does not also toggle step 1 or apply value 1 of a FUNC page.
+        // SAVE NOW chord (pads 8+16, see updateControl): neither pad does its
+        // own job — pChord eats both releases.
+        if ((i == 7 && pState[15]) || (i == 15 && pState[7])) {
+          pChord[7] = pChord[15] = true;
+          continue;
+        }
         if (i == PAD_PLAY_A && pState[PAD_FUNC_A] && pState[PAD_FUNC_B] && !pState[PAD_PLAY_B]) {
           pChord[i] = true;
           const bool did = undoSwapDo();
@@ -8795,34 +8824,31 @@ void loop1() {
     uint32_t nowC = millis();
     if (seq.running) {
       wasRunning = true;
-      // SAVE WHILE PLAYING (Dec 2026). A flash write freezes both cores for
+      // SAVE NOW while playing (Dec 2026). A flash write freezes both cores for
       // ~50 ms. GP2 (drums/DRIFT/KEYS) rides that out on its 125 ms DMA buffer
       // (pre-filled first); GP15 (acid) just holds its last level — inaudible
-      // ONLY if acid is silent then. So while running, the commit waits for:
-      // nothing new for 1 s (on top of the session's own 2 s settle, ~3 s after
-      // your last tweak), acid stopped or in a rest/decayed gap with >= 70 ms
-      // before its next step, and >= 30 s since the last while-playing commit
-      // (one fixed flash sector, no wear levelling: <= 120 erases an hour).
-      // A line with no gaps at all saves when you stop acid. Not in sync mode
-      // (GP15 carries everything there).
-      static uint32_t lastRunCommitMs = 0;
-      if (saveCommit && !gLivePending && !syncMode
-          && !ch2Recording && !ch2RecActive          // never inside a DRIFT REC take
-          && nowC - gSaveReqMs >= 2000               // DRIFT saves land every 1 s while it changes
-          && (lastRunCommitMs == 0 || nowC - lastRunCommitMs >= 30000)) {
+      // only if acid is silent then. So the commit waits for acid to be stopped
+      // or in a rest/decayed gap with >= 70 ms to its next step — or gives up
+      // waiting after 1.5 s (you asked for it). There is no AUTOMATIC save
+      // while playing any more: the periodic one was the likely squeak. Changes
+      // reach flash when everything stops (below), or with pads 8+16.
+      static uint32_t nowReqMs = 0;
+      if (gSaveNowReq && !gLivePending && !liveForceSave) {
+        if (!nowReqMs) nowReqMs = nowC ? nowC : 1;
         auto acidQuiet = []() -> bool {
           if (!acidPlaying) return true;
           return gVolSub >= 400 && !gAcidTrigCnt
               && (int32_t)(seq.lastUs + seq.interval - micros()) >= 70000;
         };
-        if (acidQuiet()) {
+        const bool late = (nowC - nowReqMs) >= 1500;
+        if (late || acidQuiet()) {
           bmFillDrumBufferMax();            // GP2: full buffer before the freeze
-          if (acidQuiet() && saveCommit) {  // (the pre-fill took a few ms — re-check)
-            saveCommit = false;
-            EEPROM.commit();
-            lastRunCommitMs = millis();
+          if (late || acidQuiet()) {        // (the pre-fill took a few ms — re-check)
+            if (saveCommit) { saveCommit = false; EEPROM.commit(); }
             gSlotPendingMask = 0;
             gCommitDone = true;
+            gSaveNowReq = false; nowReqMs = 0;
+            if (gSaveMsg == 1) gSaveMsg = 2;
           }
           bmFillDrumBuffer();
         }
@@ -8830,12 +8856,17 @@ void loop1() {
     }
     else {
       if (wasRunning) { wasRunning = false; stoppedSinceMs = nowC; }
-      if (saveCommit && (nowC - stoppedSinceMs) >= COMMIT_IDLE_MS) {
+      if (saveCommit && ((nowC - stoppedSinceMs) >= COMMIT_IDLE_MS || gSaveNowReq)
+          && !gLivePending && !liveForceSave) {
         saveCommit = false;
         EEPROM.commit();
         gSlotPendingMask = 0;
         gCommitDone = true;      // repaint dots: orange -> yellow
         bmFillDrumBuffer();
+      }
+      if (gSaveNowReq && !saveCommit && !gLivePending && !liveForceSave) {
+        gSaveNowReq = false;
+        if (gSaveMsg == 1) gSaveMsg = 2;
       }
     }
   }
@@ -8869,9 +8900,29 @@ void loop1() {
       if (bmMode) bmFullDirty = true; else if (kyMode) kyFullDirty = true; else ui.fullDirty = true;
     }
   }
+  {  // SAVE NOW message (gSaveMsg): SAVING... then SAVED for 0.8 s
+    static uint8_t shown = 0; static uint32_t savedMs = 0;
+    const uint8_t m = gSaveMsg;
+    if (m && !gResetPrompt) {
+      if (m != shown) {
+        shown = m; if (m == 2) savedMs = millis();
+        bmFillDrumBuffer();
+        tft.fillRect(80, 100, 160, 40, m == 2 ? 0x0320 : C_DGR);
+        tft.drawRect(80, 100, 160, 40, C_WHT);
+        tft.setTextSize(2); tft.setTextColor(C_WHT);
+        tft.setCursor(m == 2 ? 124 : 106, 112); tft.print(m == 2 ? "SAVED" : "SAVING");
+        tft.setTextSize(1);
+        bmFillDrumBuffer();
+      }
+      if (m == 2 && millis() - savedMs >= 800) gSaveMsg = 0;
+    } else if (shown && !m) {
+      shown = 0;
+      if (bmMode) bmFullDirty = true; else if (kyMode) kyFullDirty = true; else ui.fullDirty = true;
+    }
+  }
   {  // SAVED dot, top-right on every screen. GREEN = everything is in flash, safe
-     // to switch off. ORANGE = changes not in flash yet: they get there ~2 s
-     // after they stop changing, once everything's been stopped for a moment.
+     // to switch off. ORANGE = changes not in flash yet: they get there when
+     // everything has been stopped for a moment, or now with pads 8+16.
     static int8_t shownSaved = -1; static uint32_t dotMs = 0;
     const int8_t saved = (!saveCommit && !gLivePending) ? 1 : 0;
     if (!gResetPrompt && (saved != shownSaved || millis() - dotMs >= 500)) {  // repaint: screens may clear the corner
