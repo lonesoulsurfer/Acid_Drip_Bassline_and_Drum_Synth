@@ -1196,7 +1196,8 @@ void bmDoReset(){
   bmPlaying=false; bmPulseNum=0; bmStepNum=0; bmDrumPos=0; bmAbsStep=0;
   bmFillMode=0; bmFillType=0;
   bmRollHeld=0; bmRollOne=0;
-  bmRollDefaults(); bmRollSave();          // RESET ALL also clears the REC layer and roll sounds
+  for(uint8_t r=0;r<5;r++) bmRecLayer[r]=0; bmRollRec=false;   // RESET ALL clears the REC layer
+  bmRollSave();                            // (the roll sounds and ROLL/TAP stay as set)
   for(byte _h=0;_h<NUM_DRUMS;_h++) bmHitPend[_h]=false;
   for(byte _i=0;_i<NUM_DRUMS;_i++) bmTriggered[_i]=false;
   bmStoredChance=128; bmStoredZoom=150; bmStoredRange=0;

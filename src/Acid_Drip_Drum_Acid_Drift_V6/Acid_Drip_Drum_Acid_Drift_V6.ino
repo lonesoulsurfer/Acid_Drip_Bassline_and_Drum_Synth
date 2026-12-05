@@ -928,6 +928,7 @@ static inline int16_t accEnvCut()   { return (int16_t)min(((int)gEnvCutNorm * AC
 static inline int16_t accVolSub()   { return gAcidEnvClean ? ACC_VOL[gAccentLvl % 3] : (int16_t)-60; }
 static inline int16_t accRes()      { return ACC_RES[gAccentLvl % 3]; }
 volatile uint8_t  gSound     = 0;
+volatile int16_t  gFoldDriveQ8 = 256;   // FOLD: fold drive from the CUT pot (Q8, 1x..~9.5x), envelope adds on top
 volatile uint8_t  gEffect    = 0;
 volatile int16_t  gDecaySpeed= 2;
 int16_t  lastDecaySpeed = 2;  // frozen gDecaySpeed value while mixEditMode is active
@@ -6431,6 +6432,7 @@ void updateAcidVoice() {
 
   switch (gSound) {
     case 0: case 1: case 2: case 5: case 6: {
+      if (gSound == 6) gFoldDriveQ8 = (int16_t)(256 + (rawCut >> 2) * 8);   // FOLD: CUT also drives the folder
       // SAW / SYNC / SUPERSAW / FM / FOLD: the pot used to reach 255 but the filter stops at
       // gHpCutMax (TONE, default 170), so the top ~30% of CUT barely did
       // anything (only kept the tail open as volSub4 closes it). Rescaled to
@@ -6657,7 +6659,9 @@ void acidFactoryReset() {
 // ─── RESET ALL ──────────────────────────────────────────────────────────
 // Hold pads 1+2 on ACID / DRIFT / DRUMS: under 1 s = PLAY/STOP (on release, as
 // always); 1-4 s = the screen says RELEASE = RESET ALL and letting go resets
-// EVERYTHING; past 4 s it says CANCELLED and letting go does nothing. (KEYS
+// the patterns (acid, DRIFT, drums, KEYS, the drum REC layer) — the acid
+// SETTINGS and MODE pages, MIX EDIT and the roll sounds stay as set; past
+// 4 s it says CANCELLED and letting go does nothing. (KEYS
 // has no reset gesture: pads 1-8 are chords there, and holding two is music.)
 // Replaces the old per-screen resets (acid at 0.5 s, DRIFT 0.5 s, drums 1 s).
 // The 4 save slots, the DRIFT EUC slots and the KEYS slots are kept.
@@ -6677,15 +6681,14 @@ void fullSessionReset() {
   acidFactoryReset();
   ch2DoReset();
   bmDoReset();
-  // settings pages back to their seeds
-  mixAcidLevel = MIX_UNITY_ACID; mixDriftLevel = MIX_UNITY; mixDrumLevel = MIX_UNITY;
-  recomputeMixGains();
-  gEnvCutNorm = ENV_CUTOFF_NORMAL; gEnvDecayDiv = ENV_DECAY_NORMAL; gHpCutMax = ACID_HP_CUT_MAX;
-  gAcidEnvClean = false; gSynthSwing = 0;
-  gAcidDriveOn = false; gAccSweepOn = true; gAccentLvl = 1; gAccSweep = 0;
+  // KEPT (Dec 2026): the acid SETTINGS page (DPTH/TONE/SPD), the MODE page
+  // (swing, CLASSIC/CLEAN, accent sweep/strength, DRIVE) and the MIX EDIT
+  // levels. Those are how the box is set up, not the music: a reset clears
+  // the patterns only.
+  gAccSweep = 0;
   setEditMode = false; mixEditMode = false; funcMode = false; funcSel = FUNC_NONE;
   // and straight into the EEPROM RAM copy (flash once everything's stopped)
-  saveMixSettings(); saveFilterSettings(); saveCh2Settings();
+  saveCh2Settings();
   liveForceSave = true;
   ui.dirty = true; ui.fullDirty = true; ui.infoDirty = true; ui.barDirty = true;
   if (bmMode) bmFullDirty = true;
@@ -8097,11 +8100,13 @@ static inline uint8_t __not_in_flash_func(computeAcidSample)() {
       goto lpf;
     }
     case 6: {  // FOLD + LPF (Dec 2026, replaces CSIN) — wavefolder: a triangle is
-      // driven up to ~7x and folded back on itself. The 303 envelope sets the
-      // drive, so the fold harmonics open on the note and close as it decays.
+      // driven and folded back on itself. CUT sets the drive (1x..~9x, it
+      // also opens the filter, so the folds are heard) and the 303 envelope
+      // adds up to ~4x more on each note, so the harmonics open on the note
+      // and close as it decays.
       const int32_t t   = (int32_t)(cnt >> 7);                              // 0..511
       const int32_t tri = (t < 256) ? (t - 128) : (383 - t);                // -128..127
-      const int32_t g   = 256 + (int32_t)gEnvCutoff * 6;                    // 1x .. 7x (Q8)
+      const int32_t g   = (int32_t)gFoldDriveQ8 + (int32_t)gEnvCutoff * 4;  // CUT drive + envelope (Q8)
       const int32_t u   = (((tri * g) >> 8) + 128) & 511;                   // fold (period 512)
       o = (int16_t)((u < 256) ? (u - 128) : (383 - u));
       goto lpf;
