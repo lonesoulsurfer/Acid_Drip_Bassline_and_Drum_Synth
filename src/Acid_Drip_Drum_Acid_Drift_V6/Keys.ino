@@ -671,7 +671,7 @@ static void kyStartClock() {
   if (seq.running) return;
   seq.running = true; ch2AutoResync(); kwResync(); gPassArmed = false; gPassPartial = false; kyLoopResync();
   { extern uint32_t gStepIdx; gStepIdx = 0; }   // 6th transport-start site (was missed)
-  seq.cur = seq.len - 1;
+  seq.cur = seq.len - 1; gPatPos = 0;
   seq.lastUs = micros();
   syncPulse = 0;
   if (chainActive) chainTickCount = 0;
@@ -829,6 +829,8 @@ static void kyLoopPlayStop() {               // pad 9
 // The global 16th-step clock (from the first pattern start after PLAY) is
 // the bar reference KEYS, step conditions and the drum start all share.
 // Returns the index the NEXT step will have, if the clock is running+armed.
+extern bool     gPatLoopStart;   // main sketch: first step of a PAT> cycle
+extern uint32_t gPatPos;
 bool kyClockNext(uint16_t* next) {
   if (!seq.running || !kyClkArmed) return false;
   *next = (uint16_t)(kyClock + 1);
@@ -838,9 +840,8 @@ bool kyClockNext(uint16_t* next) {
 // Every sequencer step (called from advanceStep(), any screen).
 void kyStepHook() {
   kyStepUs = micros();
-  const uint8_t start = (rrMode == 3) ? (uint8_t)(seq.len - 1) : 0;
   if (!kyClkArmed) {
-    if (seq.cur != start) goto arp;      // wait for the riff's own beat 1
+    if (!gPatLoopStart) goto arp;        // wait for the riff's own beat 1 (first step of a PAT> cycle)
     kyClkArmed = true; kyClock = 0;
   } else kyClock++;
 

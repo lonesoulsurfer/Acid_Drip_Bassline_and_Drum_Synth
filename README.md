@@ -118,7 +118,7 @@ This method uses a tool from the Arduino IDE. You must install the Arduino IDE a
 $base = "$env:LOCALAPPDATA\Arduino15\packages\rp2040"
 $py = (Get-ChildItem "$base\tools\pqt-python3" -Recurse -Filter "python3*.exe" | Select-Object -First 1).FullName
 $tool = (Get-ChildItem "$base\hardware\rp2040" -Recurse -Filter uf2conv.py | Sort-Object FullName -Descending | Select-Object -First 1).FullName
-& $py -I $tool --serial COM5 --family RP2040 --deploy ".\Acid_Drip_Drum_Acid_Drift_V6-v6.0.0.uf2"
+& $py -I $tool --serial COM5 --family RP2040 --deploy ".\Acid_Drip_Drum_Acid_Drift_V6-v6.2.0.uf2"
 ```
 
 8. Wait about 10 seconds. Acid Drip restarts with the new firmware.

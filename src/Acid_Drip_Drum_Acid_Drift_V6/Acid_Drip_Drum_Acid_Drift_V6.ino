@@ -31,7 +31,8 @@
  *   1+2       PLAY/STOP the engine on screen (fires on release)
  *             hold 1-4 s, let go = RESET ALL (screen says RESET ALL?);
  *             hold past 4 s = cancelled. Not on KEYS. Save slots are kept.
- *   7+8       FUNC mode on/off (also exits FX assign)
+ *   7+8       FUNC mode on/off. On PLEN or FX it goes back to page select
+ *             (7+8 again leaves FUNC)
  *   7+8 held + tap pad 3-6   load slot 1-4 (acid + DRIFT + drums + KEYS)
  *   7+8 held + hold pad 3-6  save slot 1-4 (1 s)
  *   8+16 hold 1 s            SAVE NOW (also while playing). Not on KEYS.
@@ -49,15 +50,20 @@
  *   9  MODE   1-3 synth swing OFF/HALF/FULL (synths follow the drum SWNG
  *             knob), 4-5 acid env CLASSIC/CLEAN, 6 accent sweep on/off,
  *             7 accent strength LOW/MED/HIGH, 8 DRIVE (into the filter)
- *   10 RIFF   ROLL TALK FUNK MINI JUMP RAVE POLY DARK
+ *   10 RIFF   OFF ROLL TALK FUNK MINI JUMP RAVE POLY
+ *             OFF = back to the pattern you had before the first riff
+ *             (riff edits are dropped; 7+8+1 UNDO gets them back)
  *   11 SOUND  SAW SYNC SSAW PWM CSAW FM CZ SUBSQ
  *   12 WALK   OFF BOUNCE PROG TURN LIFT ROTATE MUTATE RANDOM
  *   13 FX     FX ASSIGN: pick an effect on pads 1-8 (None, Oct Up,
- *             Retrigger, Stutter, Maj/Min/Dom7/Dim Step), then tap steps
+ *             Ratchet x2, Ratchet x3, Flip, Dive, Chance, Rnd Note), then tap steps
  *             1-16 to assign it. Long-hold pad 1 = clear all.
  *   14 TEMPO  100 110 120 128 133 138 145 160, or tap the TEMPO pad
  *   15 PLEN   pattern length: top row 1-8, bottom row 9-16
  *   16 PAT>   FWD CW ALT REV SKIP2 SKIP3 PING RND
+ *             Every mode starts on its own first step on beat 1 and stays
+ *             locked to the bar. CW (pads 1-8) and PING play their end step
+ *             twice (1..8,8..1 / 1..16,16..1) so they fit whole bars.
  *
  * DRIFT SCREEN — FUNC pages SND1 SND2 FOLW ECHO VERB PATT EVOL REC.
  *   Pots: CUT = octave, RES = per-engine AMOUNT, DCY = decay.
@@ -133,7 +139,7 @@ struct BmPatch; struct KySlot;
 //
 // Remove or set to 0 once the CHORD engine's core-placement and voice
 // budget are decided — this isn't meant to ship.
-#define BENCH_AUDIO_HEADROOM 1
+#define BENCH_AUDIO_HEADROOM 0   // Dec 2026: off for release (set 1 to measure again)
 
 #if BENCH_AUDIO_HEADROOM
 #include "pico/time.h"
@@ -155,17 +161,6 @@ volatile uint32_t bench0_avgUs  = 0;
 volatile uint32_t bench0_maxUs  = 0;
 volatile uint32_t bench0_callHz = 0;
 
-// DRIFT REC automation save block. Defined up here, ABOVE the first function
-// in the file, on purpose: the Arduino IDE auto-generates prototypes for
-// every function and inserts them just before the first function body, so
-// any function taking this struct (ch2AutoXFill / ch2AutoXLoad) gets a
-// prototype that must already see the type. Don't move it back down.
-#define CH2_AUTO_LEN    64     // 4 bars x 16 steps; storage index = bar*16 + step
-struct Ch2AutoX {
-  uint8_t valid;               // CH2AUTOX_VALID
-  uint8_t bars;                // 1, 2 or 4
-  uint8_t val[3][CH2_AUTO_LEN];
-};
 
 // Call at the very top of updateAudio(), before any early return, so
 // silent/idle samples still count — an average that only sees "busy"
@@ -197,6 +192,20 @@ static inline void __not_in_flash_func(benchAudioExit)(uint32_t t0) {
   }
 }
 #endif // BENCH_AUDIO_HEADROOM
+
+// DRIFT REC automation save block. Defined up here, ABOVE the first function
+// in the file, on purpose: the Arduino IDE auto-generates prototypes for
+// every function and inserts them just before the first function body, so
+// any function taking this struct (ch2AutoXFill / ch2AutoXLoad) gets a
+// prototype that must already see the type. Don't move it back down.
+// (Dec 2026: and keep it OUTSIDE the BENCH_AUDIO_HEADROOM block — inside it,
+// setting the bench to 0 broke the build.)
+#define CH2_AUTO_LEN    64     // 4 bars x 16 steps; storage index = bar*16 + step
+struct Ch2AutoX {
+  uint8_t valid;               // CH2AUTOX_VALID
+  uint8_t bars;                // 1, 2 or 4
+  uint8_t val[3][CH2_AUTO_LEN];
+};
 
 // ── Beat Machine 2 — forward declarations ────────────────────────────
 extern bool   bmMode;
@@ -1055,12 +1064,6 @@ volatile uint8_t  numV  = 1;
 volatile uint8_t  volStd= 128;
 volatile uint8_t  volClp= 128;
 
-const int8_t __not_in_flash("audiotables") arpeggio[4][4] = {
-  {0, 4, 7, 12},
-  {0, 3, 7, 12},
-  {0, 4, 7, 11},
-  {0, 3, 6,  9},
-};
 
 // =====================================================================
 // SEQUENCER
@@ -1112,7 +1115,9 @@ struct Sequencer {
 // 7-semitone range, accented mostly on the beat (on top of the kick), and
 // 6 of their 22 slides went into rests (silent). RAVE — the one that got
 // used — is kept byte-for-byte; the other seven each do one distinct thing.
-#define NUM_PRESETS 8
+// Dec 2026: DARK removed. RIFF pad 1 is now OFF; riffs sit on pads 2-8,
+// PRESETS[i] is on pad i+2. curPreset is not saved, so no saved data moves.
+#define NUM_PRESETS 7
 struct PresetPattern {
   uint8_t note[16];
   uint8_t flags[16];   // bit0=active, bit1=accent
@@ -1140,10 +1145,9 @@ const RiffPattern PRESETS[NUM_PRESETS] = {
 { {24,36,24,27,36,24,34,36,24,36,27,36,29,36,34,39}, {3,1,3,1,3,1,3,1,3,1,3,1,3,1,3,3}, {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0} },
 // R6: POLY — 3-against-4: a 3-step cell (accent/octave/slide) x4 then a 4-step tail - phases against the kick
 { {24,36,31,24,36,31,24,36,31,24,36,34,31,27,29,24}, {3,1,5,3,1,5,3,1,5,3,1,5,3,1,5,1}, {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0} },
-// R7: DARK — low phrygian (Db/Ab): an octave down, LNG/MED slides, space, one ghost every 2nd bar
-{ {12,12,13,12,12,24,12,15,13,12,12,20,19,12,13,12}, {3,0,21,1,0,3,1,5,1,0,65,15,1,0,7,1}, {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0} },
 };
 
+// RIFF page tile that is lit: 0 = OFF, 1-7 = PRESETS[curPreset-1].
 uint8_t curPreset = 0;
 
 // =====================================================================
@@ -1483,11 +1487,15 @@ const char* SNAMES[] = {
 };
 
 // Indices 8-11 are legacy entries unreachable from the UI
+// Step FX v2 (Dec 2026). Same numbers as before, so saved patterns keep
+// their FX on the same steps (4-7 were the chord steps, now Flip/Dive/
+// Chance/Rnd Note).
 const char* FXNAMES[] = {
-  "None","Oct Up","Retrigger","Stutter",
-  "Maj Step","Min Step","Dom7 Step","Dim Step",
+  "None","Oct Up","Ratchet x2","Ratchet x3",
+  "Flip","Dive","Chance","Rnd Note",
   "Compressor","Overdrive","Sine Modulate","Bit Crush"
 };
+const char* FXSHORT[8] = {"","OCT","RT2","RT3","FLIP","DIVE","50%","RND"};   // step grid labels
 
 const char* NNAMES[]    = {"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
 const char* SCNAMES[]   = {"CHROMATIC","MAJOR","MINOR","PENTATONIC","BLUES"};
@@ -1525,7 +1533,9 @@ uint8_t  kwRot       = 0;      // ROTA: play-index rotation this bar
 bool     kwMutLive   = false;  // MUTA: mutations audible this bar
 int8_t   kwMut[16]   = {0};    // MUTA: per-step offset, ±1..2 scale degrees, or 12 = octave up
 int8_t   kwRndDest   = 0;      // RND: destination for the current away-phase
-uint8_t  gStepNote   = 0;      // note the current step actually played (retrig/stutter reuse it)
+uint8_t  gStepNote   = 0;      // note the current step actually played (ratchets reuse it)
+bool     gStepAcc    = false;  // its accent (ratchets repeat it)
+uint8_t  gDiveNote   = 0;      // DIVE: the note the step dives down to
 static inline int acidTrans() { return (int)seq.trans + (int)kwOffset; }
 void kwResync() {
   kwArmed = false; kwClock = 0; kwLastBar = 0xFFFF;
@@ -1541,7 +1551,7 @@ const char* KWNAMES[] = {
 
 // Value strip tile labels (max 5 chars)
 const char* VSTRIP_KEY[8] = {"C","D","Eb","F","G","Ab","Bb","B"};   // (KEY page retired; kept for reference)
-const char* VSTRIP_PAT[8] = {"ROLL","TALK","FUNK","MINI","JUMP","RAVE","POLY","DARK"};
+const char* VSTRIP_PAT[8] = {"OFF","ROLL","TALK","FUNK","MINI","JUMP","RAVE","POLY"};   // pad 1 = OFF (DARK removed Dec 2026)
 const char* VSTRIP_OCT[8] = {"CHROM","MAJ","MIN","PENT","BLUES","OCT0","OCT1","OCT2"};
 const char* VSTRIP_SND[8] = {"SAW","SYNC","SSAW","PWM","CSAW","FM","CZ","SUBSQ"};   // Dec 2026: SYNC, FM, CZ replace SQR, CSQR, CSIN (same sound numbers 1, 5, 6)
 const char* VSTRIP_WLK[8] = {"OFF","BNCE","PROG","TURN","LIFT","ROTA","MUTA","RND"};
@@ -1673,9 +1683,37 @@ void presetSlidesToSlideOut(const uint8_t* slideIn, uint8_t len) {
   }
 }
 
+// ─── RIFF OFF (Dec 2026) ───────────────────────────────────────────────
+// The first riff you pick copies the acid pattern here. More riffs after it
+// keep that copy, so OFF always goes back to what you had BEFORE the first
+// riff. Only the pattern fields loadPreset() writes are kept (notes, step
+// flags, length, key) — tempo, sound, WALK, PAT> are not touched by a riff,
+// so they stay as they are now. Any other acid load (slot, chain, Acid
+// Walks, RESET ALL, UNDO, power-on) makes the copy invalid: you are not
+// "in a riff" any more, and the tile goes back to OFF. RAM only.
+struct RiffBackup {
+  Step    steps[NUM_STEPS];
+  uint8_t origNote[NUM_STEPS];
+  uint8_t rootNote[NUM_STEPS];
+  uint8_t len;
+  uint8_t key;
+};
+static RiffBackup gRiffBack;
+static bool       gRiffBackValid = false;
+
+void riffForget() { gRiffBackValid = false; curPreset = 0; }
+
 void loadPreset(uint8_t idx) {
   if (idx >= NUM_PRESETS) return;
-  curPreset = idx;
+  if (!gRiffBackValid) {                       // first riff: keep the pattern for OFF
+    memcpy(gRiffBack.steps,    seq.steps,    sizeof gRiffBack.steps);
+    memcpy(gRiffBack.origNote, seq.origNote, sizeof gRiffBack.origNote);
+    memcpy(gRiffBack.rootNote, seq.rootNote, sizeof gRiffBack.rootNote);
+    gRiffBack.len = seq.len;
+    gRiffBack.key = seq.key;
+    gRiffBackValid = true;
+  }
+  curPreset = idx + 1;
   const RiffPattern& p = PRESETS[idx];
   seq.key = 0;  // presets stored in key=C; reset key so rootNote == origNote
   for (uint8_t i = 0; i < NUM_STEPS; i++) {
@@ -1694,9 +1732,25 @@ void loadPreset(uint8_t idx) {
   ui.dirty=true; ui.fullDirty=true; ui.cellsDirty=true; ui.cellIdx=0; ui.infoDirty=true;
 }
 
+// RIFF pad 1. Returns true if it changed the pattern.
+bool riffOff() {
+  if (!gRiffBackValid) { curPreset = 0; ui.dirty = true; return false; }
+  memcpy(seq.steps,    gRiffBack.steps,    sizeof seq.steps);
+  memcpy(seq.origNote, gRiffBack.origNote, sizeof seq.origNote);
+  memcpy(seq.rootNote, gRiffBack.rootNote, sizeof seq.rootNote);
+  seq.key = gRiffBack.key;
+  seq.len = (gRiffBack.len >= 1 && gRiffBack.len <= NUM_STEPS) ? gRiffBack.len : NUM_STEPS;
+  if (seq.cur >= seq.len) seq.cur = 0;
+  riffForget();
+  snapCacheDirty = true;
+  ui.dirty=true; ui.fullDirty=true; ui.cellsDirty=true; ui.cellIdx=0; ui.infoDirty=true;
+  return true;
+}
+
 // EASTER EGG: load one of the 8 Acid Walks patterns (same layout as loadPreset)
 void loadWalk(uint8_t idx) {
   if (idx >= NUM_WALKS) return;
+  riffForget();
   curWalk = idx;
   const PresetPattern& p = WALK_PATTERNS[idx];
   seq.key = 0;
@@ -1759,7 +1813,15 @@ uint8_t fxAssignFx    = 0;
 
 // PATMODE: 0=fwd 1=fwd1-8 2=fwd9-16 3=rev 4=rev1-8 5=rev9-16 6=pingpong 7=random
 uint8_t rrMode    = 0;
-bool    rrPingFwd = true;
+bool    rrPingFwd = true;   // (no longer used by PAT> — kept for old references)
+// PAT> position (Dec 2026). PAT> order is now a pure function of how many
+// steps have played since the pattern (re)started, so every mode starts on
+// its own first step on beat 1 and stays locked to the bar. It used to walk
+// from wherever seq.cur was, starting from seq.cur = len-1: REV began on
+// step 15, SKIP3 on step 3, PING on 15 going down, CW on 7 going down — the
+// riff sat 1-3 steps off the drums, and swing then pushed the wrong 16ths.
+uint32_t gPatPos       = 0;      // steps since the pattern restarted (next to play)
+bool     gPatLoopStart = false;  // the step just chosen is the first of a cycle
 
 bool     syncIn=false, syncOk=false;
 bool     syncMode=false;     // true = sync active this boot (either direction) —
@@ -3522,8 +3584,7 @@ static void kwOnLoopStart(uint16_t bar) {
 
 // Once per advanceStep, after seq.cur has moved to the step about to play.
 static void kwTick() {
-  const uint8_t start     = (rrMode == 3) ? (uint8_t)(seq.len - 1) : 0;   // REV starts at the end
-  const bool    loopStart = (seq.cur == start);
+  const bool    loopStart = gPatLoopStart;   // first step of a PAT> cycle (see patStepAt)
   if (!kwArmed) {
     if (!loopStart) return;            // wait for the riff's own beat 1
     kwArmed = true; kwClock = 0;
@@ -3537,78 +3598,71 @@ static void kwTick() {
 // =====================================================================
 // STEP ADVANCE
 // =====================================================================
-uint8_t nextPatStep() {
-  uint8_t len  = seq.len;
-  uint8_t last = len - 1;
-
+// Step for play position t (0 = first step after a restart), and whether t is
+// the first step of a cycle. Every cycle length below is a whole number of
+// steps that lines up with the bar for the usual lengths (8 or 16):
+//   FWD/ALT/REV/SKIP3/RND: len   SKIP2: len/2 (rounded up)
+//   CW: 16 (pads 1-8 and back)   PING: 2*len
+// CW and PING play their end steps twice (1..8,8..1 / 1..16,16..1). Without
+// the repeat their cycles were 14 and 30 steps, so they slid 2 steps against
+// the drums every cycle and never sat on the beat.
+static uint8_t patStepAt(uint32_t t, bool* loopStart) {
+  const uint8_t len  = seq.len ? seq.len : 1;
+  const uint8_t last = len - 1;
+  uint16_t per = len;
+  uint8_t  s   = 0;
   switch (rrMode) {
-    case 0: // FWD — forward through all steps
-      return (seq.cur >= last) ? 0 : seq.cur + 1;
-
-    case 1: // CW — bounce across pads 1-8 (indices 0-7) only, regardless of seq.len
-      { const uint8_t CW_MAX = 7;  // pad 8 = index 7
-        if (rrPingFwd) {
-          if (seq.cur >= CW_MAX) { rrPingFwd = false; return CW_MAX - 1; }
-          return seq.cur + 1;
-        } else {
-          if (seq.cur == 0) { rrPingFwd = true; return 1; }
-          return seq.cur - 1;
-        }
-      }
-
-    case 2: // ALT — even-index steps first (0,2,4...) then odd-index (1,3,5...)
-      { if (len <= 1) return 0;   // degenerate: one step, nothing to alternate —
-                                    // old code could return index 1 here, out of
-                                    // range for a length-1 pattern
-        uint8_t next = seq.cur + 2;
-        if (seq.cur % 2 == 0) {
-          // currently on an even-index (0,2,4...) step
-          if (next >= len) return 1;   // switch to odd-index steps
-          return next;
-        } else {
-          // currently on an odd-index (1,3,5...) step
-          if (next >= len) return 0;   // back to start of even-index steps
-          return next;
-        }
-      }
-
-    case 3: // REV — reverse through all steps
-      return (seq.cur == 0) ? last : seq.cur - 1;
-
-    case 4: // SKIP2 — every other step: 0,2,4,6...
-      { uint8_t next = seq.cur + 2;
-        return (next >= len) ? 0 : next;
-      }
-
-    case 5: // SKIP3 — every third step: 0,3,6,9... A single subtraction only
-             // wraps correctly when len>2; for len==1 or len==2 the old
-             // "next - len" version undershoots and seq.cur climbs straight
-             // out of the valid 0..len-1 range (and eventually out of the
-             // whole 16-element seq.steps[] array — real OOB read). True
-             // modulo, computed in a wider type so cur+3 can't itself
-             // overflow uint8_t before the mod, wraps correctly for any len.
-      return (uint8_t)(((uint16_t)seq.cur + 3) % len);
-
-    case 6: // PING — forward then reverse (classic ping-pong)
-      if (rrPingFwd) {
-        if (seq.cur >= last) { rrPingFwd = false; return last > 0 ? last - 1 : 0; }
-        return seq.cur + 1;
-      } else {
-        if (seq.cur == 0) { rrPingFwd = true; return 1; }
-        return seq.cur - 1;
-      }
-
-    case 7: // RND — random from active steps within length
-      { uint8_t actv[16]; uint8_t n = 0;
-        for (uint8_t s = 0; s < len; s++) if (seq.steps[s].active) actv[n++] = s;
-        if (n == 0) return seq.cur;
-        uint8_t pick = actv[random(n)];
-        if (pick == seq.cur && n > 1) pick = actv[random(n)];
-        return pick;
-      }
-
-    default: return (seq.cur >= last) ? 0 : seq.cur + 1;
+    case 1: {  // CW — pads 1-8 and back, regardless of seq.len
+      per = 16;
+      const uint8_t k = (uint8_t)(t % 16);
+      s = (k < 8) ? k : (uint8_t)(15 - k);
+      break;
+    }
+    case 2: {  // ALT — odd steps first (1,3,5..), then even (2,4,6..)
+      const uint8_t k  = (uint8_t)(t % len);
+      const uint8_t ne = (uint8_t)((len + 1) / 2);
+      s = (k < ne) ? (uint8_t)(2 * k) : (uint8_t)(2 * (k - ne) + 1);
+      break;
+    }
+    case 3:    // REV
+      s = (uint8_t)(last - (t % len));
+      break;
+    case 4:    // SKIP2 — every other step
+      per = (uint16_t)((len + 1) / 2);
+      s = (uint8_t)(2 * (t % per));
+      break;
+    case 5:    // SKIP3 — every third step, wrapping round the pattern
+      s = (uint8_t)((3u * (uint32_t)(t % len)) % len);
+      break;
+    case 6: {  // PING — 1..len, len..1
+      if (len == 1) { per = 1; s = 0; break; }
+      per = (uint16_t)(2 * len);
+      const uint16_t k = (uint16_t)(t % per);
+      s = (k < len) ? (uint8_t)k : (uint8_t)(per - 1 - k);
+      break;
+    }
+    case 7: {  // RND — random active step; the cycle is still len steps long
+      uint8_t actv[16]; uint8_t n = 0;
+      for (uint8_t i = 0; i < len; i++) if (seq.steps[i].active) actv[n++] = i;
+      if (n == 0) { s = seq.cur; break; }
+      s = actv[random(n)];
+      if (s == seq.cur && n > 1) s = actv[random(n)];
+      break;
+    }
+    default:   // FWD
+      s = (uint8_t)(t % len);
+      break;
   }
+  *loopStart = (t % per) == 0;
+  return s;
+}
+
+uint8_t nextPatStep() {
+  bool ls;
+  const uint8_t s = patStepAt(gPatPos, &ls);
+  gPatLoopStart = ls;
+  gPatPos++;
+  return s;
 }
 
 // Before the first pattern start after PLAY (gPassArmed false) we're in a
@@ -3762,12 +3816,12 @@ void advanceStep() {
       // for THIS tick — we want that read to land on the new pattern's
       // first step immediately, not schedule it for next tick.
       seq.cur = 0;
+      gPatPos = 1; gPatLoopStart = true;   // PAT> order restarts with the new pattern
     }
   }
 
   {  // pattern-pass counter for bar conditions (same start rule as the walk)
-    const uint8_t start = (rrMode == 3) ? (uint8_t)(seq.len - 1) : 0;
-    if (seq.cur == start) {
+    if (gPatLoopStart) {
       if (gPassArmed) gPass++;
       else { gPassArmed = true; gPass = gPassPartial ? 1 : 0; }   // a partial first pass counts as bar 1
     } else if (!gPassArmed) gPassPartial = true;
@@ -3795,28 +3849,27 @@ void advanceStep() {
   if (s.effect == 1) baseNote = constrain((int)baseNote + 12, 0, 59);  // Oct Up
   // effect 3 = Stutter: handled in updateControl sub-step block, no pitch change here
 
+  // Step FX v2. Timed ones (2 ratchet x2, 3 ratchet x3, 4 flip, 5 dive) do
+  // their second part in acidTimedFx(); here only the note and the chance.
   uint8_t ni = baseNote;
-  if (s.effect == 4) {
-    // Maj Step — deterministic chord tone per step position, major arpeggio {0,4,7,12}
-    ni = constrain((int)baseNote + arpeggio[0][ps % 4], 0, 59);
-  } else if (s.effect == 5) {
-    // Min Step — deterministic chord tone per step position, minor arpeggio {0,3,7,12}
-    ni = constrain((int)baseNote + arpeggio[1][ps % 4], 0, 59);
-  } else if (s.effect == 6) {
-    // Dom7 Step — deterministic chord tone, dominant 7th arpeggio {0,4,7,11}
-    ni = constrain((int)baseNote + arpeggio[2][ps % 4], 0, 59);
+  seq.arpPos = 0;
+  if (s.effect == 5) {
+    // DIVE — the step starts an octave up and dives down onto its note
+    gDiveNote = baseNote;
+    ni = (uint8_t)min((int)baseNote + 12, 59);
   } else if (s.effect == 7) {
-    // Dim Step — deterministic chord tone, diminished arpeggio {0,3,6,9}
-    ni = constrain((int)baseNote + arpeggio[3][ps % 4], 0, 59);
-  } else {
-    seq.arpPos = 0;
+    // RND NOTE — a different note of the scale on each pass (up to 3 steps
+    // either way), so the riff moves but always stays in key
+    ni = (uint8_t)constrain((int)ch2DiatonicStep((int16_t)baseNote, (int8_t)((int)random(7) - 3)), 0, 59);
   }
 
   // Bar condition: a step whose condition fails is a rest this pass — and
-  // any slide waiting to land on it just ends.
-  bool plays = s.active && acidCondPasses(s.cond);
+  // any slide waiting to land on it just ends. CHANCE (FX 6): the step plays
+  // on about half of the passes, at random.
+  bool plays = s.active && acidCondPasses(s.cond) && !(s.effect == 6 && random(2));
   gAcidStepOn = plays;
   gStepNote   = ni;
+  gStepAcc    = s.accent || kwForceAccent;
   if (gAcidTrigCnt) { gAcidTrigCnt = 0; acidApplyTrig(); }   // a late swung note never overlaps the next step
   // acid's own step timing (FX measure from here): swung 16ths start later and
   // are shorter; the 16th before a swung one is longer.
@@ -3934,6 +3987,7 @@ void savePatch(uint8_t slot) {
 }
 
 void patchApply(const Patch& p) {
+  riffForget();   // slot / chain / UNDO / power-on load: not in a riff any more
   // Reset key to C on load — patches store absolute notes, rootNote = origNote at key=C
   // Key can be changed after loading via FUNC→KEY
   seq.key = 0;
@@ -4174,7 +4228,7 @@ void applyPlayStates(bool wantAcid, bool wantDrift, bool wantDrums) {
   bool clockWanted = wantAcid || wantDrift || wantDrums || kyLoopWantsClock();
   if (clockWanted && !seq.running) {
     seq.running = true; ch2AutoResync(); kwResync(); gPassArmed = false; gPassPartial = false; kyLoopResync(); gStepIdx = 0;
-    seq.cur = seq.len - 1;
+    seq.cur = seq.len - 1; gPatPos = 0;
     seq.lastUs = micros();
     syncPulse = 0;
     if (chainActive) chainTickCount = 0;
@@ -4801,7 +4855,12 @@ void doFuncApply(uint8_t slot) {
       break;
     }
     case FUNC_PAT:
-      undoCapture(); loadPreset(slot); undoMark();   // 7+8+1 = back to your pattern
+      if (slot == 0) {                               // OFF: back to the pre-riff pattern
+        if (gRiffBackValid) { undoCapture(); riffOff(); undoMark(); }   // 7+8+1 = back to the riff (with your edits)
+        else riffOff();                              // no riff active: nothing to restore
+      } else if (slot <= NUM_PRESETS) {
+        undoCapture(); loadPreset(slot - 1); undoMark();   // 7+8+1 = back to your pattern
+      }
       break;
     case FUNC_SOUND:
       // ch2's engine select used to hijack this slot whenever ch2SynthMode
@@ -6150,9 +6209,8 @@ void drawFXAssign() {
     else       tft.drawRoundRect(bx, by, 36, 24, 2, fc);
     tft.setTextColor(match ? C_BG : fc); tft.setTextSize(1);
     tft.setCursor(bx+3, by+4); tft.print(i+1);
-    if (fx > 0) {
-      char sh[5]; strncpy(sh, FXNAMES[fx], 4); sh[4]=0;
-      tft.setCursor(bx+3, by+14); tft.print(sh);
+    if (fx > 0 && fx < 8) {
+      tft.setCursor(bx+3, by+14); tft.print(FXSHORT[fx]);
     }
   }
 
@@ -6588,13 +6646,21 @@ void acidTimedFx() {
     micron = (el <= 0) ? 0 : (uint8_t)constrain((int32_t)(((uint32_t)el * 64) / len), 0, 63);
   }
   if (acidPlaying && seq.running && gAcidStepOn && !gAcidTrigCnt) {
-    if (gEffect == 2) {             // Retrigger at half-step
+    if (gEffect == 2) {             // RATCHET x2: again at the half step (a 32nd pair)
       if (micron >= 32 && lastMicron < 32) {
-        triggerNote(gStepNote, seq.steps[seq.cur].accent, false, 0);
+        triggerNote(gStepNote, gStepAcc, false, 0);
       }
-    } else if (gEffect == 3) {      // Stutter at 1/3 and 2/3 of the step
+    } else if (gEffect == 3) {      // RATCHET x3: again at 1/3 and 2/3 (a triplet burst)
       if ((micron >= 21 && lastMicron < 21) || (micron >= 42 && lastMicron < 42)) {
-        triggerNote(gStepNote, false, false, 0);
+        triggerNote(gStepNote, gStepAcc, false, 0);
+      }
+    } else if (gEffect == 4) {      // FLIP: the octave above at the half step (the 303 octave flick)
+      if (micron >= 32 && lastMicron < 32) {
+        triggerNote((uint8_t)min((int)gStepNote + 12, 59), true, false, 0);
+      }
+    } else if (gEffect == 5) {      // DIVE: after a short moment, glide down an octave onto the note
+      if (micron >= 8 && lastMicron < 8) {
+        triggerNote(gDiveNote, false, true, 0);   // legato: the 303 slide, fast
       }
     }
   }
@@ -6642,6 +6708,7 @@ void syncTick() {
 // =====================================================================
 // Acid back to its power-on pattern/settings (part of RESET ALL).
 void acidFactoryReset() {
+  riffForget();
   // (was the pads 1+2 long-hold acid reset)
   const uint8_t defNote[16] = {24,24,24,27,24,36,31,29,24,31,29,31,36,24,36,39};
   for (uint8_t s=0; s<NUM_STEPS; s++) {
@@ -6682,6 +6749,15 @@ void acidFactoryReset() {
 // Replaces the old per-screen resets (acid at 0.5 s, DRIFT 0.5 s, drums 1 s).
 // The 4 save slots, the DRIFT EUC slots and the KEYS slots are kept.
 volatile uint8_t gResetPrompt = 0;   // 0 none, 1 RELEASE = RESET ALL, 2 CANCELLED (drawn by loop1)
+// CLEAR SLOTS (pads 3+4+5+6, without 7+8). Dec 2026: was a silent 1 s hold
+// with no undo — too easy to hit. Now a 4 s hold, timed from the LAST of the
+// four pads to land. From 1 s a warning box counts down (gClearPrompt = whole
+// seconds left, drawn by loop1); let go before 4 s = nothing happens. The
+// clear itself still lives in the two pad scans (acid/DRIFT here, drums in
+// BeatMachine2.ino) and still wipes only that screen's slot data.
+#define SLOT_CLEAR_HOLD_MS  4000
+#define SLOT_CLEAR_WARN_MS  1000
+volatile uint8_t gClearPrompt = 0;   // 0 none, 1-3 = seconds left before the clear
 uint8_t resetHoldClass(uint32_t holdMs) {
   return holdMs >= 4000 ? 2 : holdMs >= 1000 ? 1 : 0;
 }
@@ -6721,6 +6797,23 @@ void updateControl() {
     else both = false;
     if (pr != gResetPrompt) gResetPrompt = pr;
   }
+  {  // CLEAR SLOTS warning: pads 3+4+5+6 held, 7+8 not held (read raw). Same
+     // screens as the clear itself: ACID/DRIFT and DRUMS (not KEYS, not drum
+     // pattern edit). Only DRAWS the countdown — the clear fires in the pad scans.
+    static bool four = false; static uint32_t fourSince = 0;
+    const bool b = !kyMode && !(bmMode && bmPatternEditMode)
+                 && digitalRead(PAD_PINS[2]) == LOW && digitalRead(PAD_PINS[3]) == LOW
+                 && digitalRead(PAD_PINS[4]) == LOW && digitalRead(PAD_PINS[5]) == LOW
+                 && !(digitalRead(PAD_PINS[6]) == LOW && digitalRead(PAD_PINS[7]) == LOW);
+    uint8_t cp = 0;
+    if (b) {
+      if (!four) { four = true; fourSince = millis(); }   // all four down now
+      const uint32_t h = millis() - fourSince;
+      if (h >= SLOT_CLEAR_WARN_MS && h < SLOT_CLEAR_HOLD_MS)
+        cp = (uint8_t)((SLOT_CLEAR_HOLD_MS - h + 999) / 1000);   // 3, 2, 1
+    } else four = false;
+    if (cp != gClearPrompt) gClearPrompt = cp;
+  }
   {  // SAVE NOW: pads 8+16 held 1 s (read raw — every screen except KEYS)
     static bool both = false, fired = false; static uint32_t bothSince = 0;
     const bool b = !kyMode && !(bmMode && bmPatternEditMode)
@@ -6752,7 +6845,7 @@ void updateControl() {
       // is already ticking at the right phase — leave it alone.
       if (!seq.running) {
         seq.running = true; ch2AutoResync(); kwResync(); gPassArmed = false; gPassPartial = false; kyLoopResync(); gStepIdx = 0;
-        seq.cur = seq.len - 1;
+        seq.cur = seq.len - 1; gPatPos = 0;
         seq.lastUs = micros();
         syncPulse = 0;
         bmStepNum = 0; bmPulseNum = 0;
@@ -6815,7 +6908,7 @@ void updateControl() {
           // advanceStep(), so the NEXT tick's own nextPatStep() call is
           // what actually lands on step 0 — same convention the
           // !acidPlaying branch below already used for a fresh start.
-          seq.cur = seq.len - 1;
+          seq.cur = seq.len - 1; gPatPos = 0;
           if (!acidPlaying) {
             acidPlaying = true;
             if (!seq.running) {
@@ -7423,8 +7516,13 @@ void updateControl() {
         else if ((i==PAD_FUNC_A && pState[PAD_FUNC_B] && (now-pDown[PAD_FUNC_B])<200) ||
                  (i==PAD_FUNC_B && pState[PAD_FUNC_A] && (now-pDown[PAD_FUNC_A])<200)) {
           pChord[PAD_FUNC_A]=true; pChord[PAD_FUNC_B]=true;
+          // Dec 2026: PLEN and FX use every pad, so you could not reach another
+          // FUNC page from them. From those two, 7+8 now goes BACK TO FUNC PAGE
+          // SELECT (FUNC stays on, no page picked); 7+8 again leaves FUNC.
+          // Every other page: 7+8 leaves FUNC as before.
           if (fxAssignMode) {
             fxAssignMode=false; fxAssignHasFx=false; funcSel=FUNC_NONE;
+            funcMode=true;   // back to page select (doFuncSelect turned it off for FX)
             ui.dirty=true; ui.fullDirty=true;
           } else if (chainMode) {
             // Abort an in-progress chain build — discard whatever was tapped
@@ -7436,6 +7534,9 @@ void updateControl() {
             // out from under the abort they just did.
             chainMode=false; chainArmed=false; chainLen=0; chainPos=0; chainTickCount=0;
             ui.dirty=true; ui.fullDirty=true;
+          } else if (funcMode && funcSel == FUNC_PLEN) {
+            funcSel=FUNC_NONE;   // back to page select, FUNC stays on
+            ui.dirty=true; ui.funcDirty=true; ui.cellIdx=0; ui.valDirty=true; ui.infoDirty=true; ui.barDirty=true;
           } else if (funcMode) {
             funcMode=false; funcSel=FUNC_NONE;
             gSound = seq.sound;
@@ -7590,7 +7691,7 @@ void updateControl() {
                 driftPlaying = true; ch2AutoResync();
                 if (!seq.running) {
                   seq.running = true; ch2AutoResync(); kwResync(); gPassArmed = false; gPassPartial = false; kyLoopResync(); gStepIdx = 0;
-                  seq.cur = seq.len - 1;
+                  seq.cur = seq.len - 1; gPatPos = 0;
                   seq.lastUs = micros();
                   syncPulse = 0;
                   if (chainActive) chainTickCount = 0;  // resync chain to the restarted loop
@@ -7619,7 +7720,7 @@ void updateControl() {
                 // Ensure the shared clock is ticking.
                 if (!seq.running) {
                   seq.running = true; ch2AutoResync(); kwResync(); gPassArmed = false; gPassPartial = false; kyLoopResync(); gStepIdx = 0;
-                  seq.cur = seq.len - 1;
+                  seq.cur = seq.len - 1; gPatPos = 0;
                   seq.lastUs = micros();
                   syncPulse = 0;
                   if (chainActive) chainTickCount = 0;  // resync chain to the restarted loop
@@ -7811,8 +7912,12 @@ void updateControl() {
     // for 1 second, while in acid mode. Only wipes acid patches — drum patches
     // saved in the same slot numbers are untouched. (Drum mode has its own
     // equivalent clear-all in BeatMachine2.ino that only wipes drum slots.)
+    // Dec 2026: 4 s hold from the LAST of the four pads (was 1 s from pad 3),
+    // never while 7+8 are held (that is the save/load chord). Warning +
+    // countdown from 1 s: see gClearPrompt.
     if (i==2 && pState[2] && pState[3] && pState[4] && pState[5] &&
-        !pLong[2] && (now - pDown[2]) > 1000) {
+        !(pState[PAD_FUNC_A] && pState[PAD_FUNC_B]) && !pLong[2] &&
+        (now - max(max(pDown[2], pDown[3]), max(pDown[4], pDown[5]))) >= SLOT_CLEAR_HOLD_MS) {
       pLong[2] = true;
       uint8_t invalid = 0x00;
       for (uint8_t s = 0; s < NUM_SLOTS; s++) {
@@ -8918,6 +9023,29 @@ void loop1() {
         tft.setTextSize(1);
         tft.setCursor(pr == 1 ? 52 : 70, 128);
         tft.print(pr == 1 ? "let go = reset, hold 4s = cancel" : "let go - nothing changes");
+        bmFillDrumBuffer();
+      }
+    } else if (shown) {
+      shown = 0;
+      if (bmMode) bmFullDirty = true; else if (kyMode) kyFullDirty = true; else ui.fullDirty = true;
+    }
+  }
+  {  // CLEAR SLOTS warning (gClearPrompt, set on core 0) — countdown box
+    static uint8_t shown = 0; static uint32_t drawnMs = 0;
+    const uint8_t cp = gResetPrompt ? 0 : gClearPrompt;
+    if (cp) {
+      if (cp != shown || millis() - drawnMs >= 150) {   // repaint: the screen underneath may nibble it
+        shown = cp; drawnMs = millis();
+        bmFillDrumBuffer();
+        tft.fillRect(30, 96, 260, 48, C_RED);
+        tft.drawRect(30, 96, 260, 48, C_WHT);
+        tft.setTextSize(2); tft.setTextColor(C_WHT);
+        tft.setCursor(44, 104);
+        tft.print(bmMode ? "CLEAR DRUM SLOTS " : "CLEAR ACID SLOTS ");
+        tft.print(cp);
+        tft.setTextSize(1);
+        tft.setCursor(64, 128);
+        tft.print("keep holding = clear, let go = cancel");
         bmFillDrumBuffer();
       }
     } else if (shown) {

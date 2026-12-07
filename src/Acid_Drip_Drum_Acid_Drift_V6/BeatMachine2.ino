@@ -1442,7 +1442,9 @@ void bmUpdateControl(){
         } else if(bmFuncMode){
           if(i>=8){
             uint8_t fn=i-8;
-            if(fn==3){bmStoredChance=(bmStoredChance+32)%256;bmInfoDirty=true;bmVsDirty=true;}
+            // (Dec 2026: removed a leftover "+32 on every tap" for CHNC — the
+            //  value now only changes when the CUT pot is turned, like every
+            //  other FUNC page.)
             bmFuncSel=fn; bmPotLocked=true; bmPotPickup=(uint8_t)(analogRead(POT_CUT)>>2);
             if(fn!=7){ bmRollHeld=0; bmRollRec=false; } else bmRollBarsFull=true;   // leaving the ROLL page ends any roll and REC
             bmVsDirty=true; bmPadsDirty=true; bmBarsDirty=true; bmDStripDirty=true; bmInfoDirty=true;
@@ -1737,10 +1739,14 @@ void bmUpdateControl(){
   // for save-to-slot above. Only wipes drum patches; acid patches saved in the
   // same slot numbers are untouched. Mirrors the equivalent acid-mode clear-all
   // in the main sketch, which only wipes acid slots.
+  // Dec 2026: 4 s hold (was 1 s), timed from the LAST of the four pads to land.
+  // From 1 s the main sketch shows "CLEAR DRUM SLOTS?" with a countdown
+  // (gClearPrompt); let go before 4 s = nothing happens.
   if(!bmPatternEditMode &&
      bmPState[2]&&bmPState[3]&&bmPState[4]&&bmPState[5]&&
      !(bmPState[BM_PAD_FUNC_A]&&bmPState[BM_PAD_FUNC_B])&&
-     !bmPLong[2]&&(now-bmPDown[2])>1000){
+     !bmPLong[2]&&
+     (now-max(max(bmPDown[2],bmPDown[3]),max(bmPDown[4],bmPDown[5])))>=SLOT_CLEAR_HOLD_MS){
     bmPLong[2]=true;
     uint8_t invalid=0x00;
     for(uint8_t s=0;s<BM_NUM_SLOTS;s++){
