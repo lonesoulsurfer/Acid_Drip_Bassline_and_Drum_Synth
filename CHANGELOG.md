@@ -15,6 +15,18 @@ Firmware V6, update. It runs on the same board (hardware version 2). Your saves 
 - **Drums:** pattern 16 now loads when you release the pad.
 - **Display:** no more flashing of the strips on the drum FUNC pages when you turn the pots or tap pads.
 
+## 6.2.0
+
+Firmware V6, for the same board (hardware version 2).
+
+- **PAT> now sits on the beat.** Every play order starts on its own first step on beat 1 and stays locked to the bar and the drums. Before, REV started on step 15, SKIP3 on step 3, and CW and PING started in the wrong place and slid against the drums. With swing on, the wrong 16ths were swung.
+- **CW and PING** now play their end step twice (1-8-8-1 and 1-16-16-1), so each loop is a whole number of bars.
+- **RIFF:** pad 1 is now **OFF**. It brings back the pattern you had before the first riff. The riffs are on pads 2-8. DARK was removed.
+- **Step FX:** new effects: Ratchet x2, Ratchet x3, Flip, Dive, Chance and Rnd Note. They replace Retrigger, Stutter and the four chord steps. Saved patterns keep their FX on the same steps.
+- **Pads 7+8 on the PLEN or FX page** now go back to the FUNC page list. Press 7+8 again to leave FUNC.
+- **Clear slots (pads 3+4+5+6)** now needs a 4 second hold, with a countdown on the screen. Let go before the end and nothing is cleared.
+- **Drums:** on the CHNC page, a tap no longer changes the value. Only the CUT pot does.
+
 ## 6.0.0
 
 Firmware V6. It runs on the same board as V5 (hardware version 2).

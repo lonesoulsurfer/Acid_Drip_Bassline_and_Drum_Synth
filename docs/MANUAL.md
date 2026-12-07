@@ -66,7 +66,7 @@ There are 4 save slots. Each slot holds all the engines: acid, DRIFT, drums and 
 
 This works the same on every screen. The dots above pads 3-6 show which slots have data. Loading a slot also starts or stops each engine as it was when you saved. An engine with no data in the slot does not change. A tap on an empty slot shows "empty" and loads nothing.
 
-To clear the acid part of all 4 slots, hold **pads 3+4+5+6** for 1 second on the acid or DRIFT screen. On the drum screen, the same chord clears the drum part.
+To clear the acid part of all 4 slots, hold **pads 3+4+5+6** for 4 seconds on the acid or DRIFT screen. After 1 second the screen shows a countdown. Let go before it ends and nothing is cleared. On the drum screen, the same chord clears the drum part.
 
 ### Reset all
 
@@ -117,7 +117,7 @@ While you hold a step, the pots change only that step.
 | Chord | Action |
 |-------|--------|
 | Pads 1+2 | Play / stop. Hold 1-4 s for [Reset all](#reset-all). |
-| Pads 7+8 | FUNC mode on or off |
+| Pads 7+8 | FUNC mode on or off. On the PLEN or FX page: back to the FUNC page list |
 | Pads 7+8 + tap pad 1 | [Undo](#undo-pads-781) |
 | Pads 8+16 (hold 1 s) | [Save now](#the-session) |
 | Pads 1+9 (hold 1 s) | SETTINGS page on or off |
@@ -132,13 +132,13 @@ Tap a bottom-row pad to choose a page. Then tap a top-row pad (1-8) to choose a 
 | Pad | Page | Values (pads 1-8) |
 |-----|------|-------------------|
 | 9 | MODE | See [MODE page](#mode-page) |
-| 10 | RIFF | Load a riff: ROLL / TALK / FUNK / MINI / JUMP / RAVE / POLY / DARK |
+| 10 | RIFF | Pad 1 = OFF: back to the pattern you had before the first riff. Pads 2-8 load a riff: ROLL / TALK / FUNK / MINI / JUMP / RAVE / POLY |
 | 11 | SOUND | SAW / SYNC / SSAW / PWM / CSAW / FM / CZ / SUBSQ, see below |
 | 12 | WALK | OFF / BOUNCE / PROG / TURN / LIFT / ROTATE / MUTATE / RANDOM |
 | 13 | FX | FX assign, see below |
 | 14 | TEMPO | 100 / 110 / 120 / 128 / 133 / 138 / 145 / 160 BPM. Tap the TEMPO pad in time to set a tap tempo. |
 | 15 | PLEN | Pattern length: the top row sets 1-8 steps, the bottom row 9-16 |
-| 16 | PAT> | Play order: FWD / CW / ALT / REV / SKIP2 / SKIP3 / PING / RND |
+| 16 | PAT> | Play order: FWD / CW / ALT / REV / SKIP2 / SKIP3 / PING / RND, see below |
 
 **SOUND** sets the acid oscillator. All sounds except CSAW go through the 303 filter (CUT and RES).
 
@@ -154,6 +154,21 @@ Tap a bottom-row pad to choose a page. Then tap a top-row pad (1-8) to choose a 
 | SUBSQ | Square wave with a sub-octave square. CUT sets the sub level. |
 
 The envelope settings (DPTH and SPD on the SETTINGS page) change how much SYNC, FM and CZ move.
+
+**PAT>** sets the order in which the steps play. Every order starts on its own first step on beat 1 and stays locked to the bar, so it stays in time with the drums and the swing.
+
+| Order | Steps (16-step pattern) |
+|-------|-------------------------|
+| FWD | 1 to 16 |
+| CW | 1 to 8 and back: 1-8, 8-1 (always pads 1-8) |
+| ALT | Odd steps, then even steps: 1, 3 … 15, 2, 4 … 16 |
+| REV | 16 to 1 |
+| SKIP2 | Every other step: 1, 3 … 15, twice in a bar |
+| SKIP3 | Every third step, round the pattern: 1, 4, 7 … |
+| PING | 1 to 16 and back: 1-16, 16-1 (two bars) |
+| RND | A random active step |
+
+CW and PING play the end step twice, so each loop is a whole number of bars.
 
 **WALK** moves the key of the riff in a pattern of bars. A walk starts at the next start of the pattern and changes only at the start of a pattern:
 
@@ -193,11 +208,21 @@ Hold pads 1+9 again to go back. The settings are saved.
 
 ### FX assign (FUNC → pad 13)
 
-1. Tap a top-row pad to choose an effect: None / Oct Up / Retrigger / Stutter / Maj Step / Min Step / Dom7 Step / Dim Step.
+1. Tap a top-row pad to choose an effect: None / Oct Up / Ratchet x2 / Ratchet x3 / Flip / Dive / Chance / Rnd Note.
 2. Tap any pad 1-16 to put that effect on that step.
 3. Tap the chosen effect pad again to deselect it.
 4. Hold pad 1 to clear the effects from all steps.
-5. Pads 7+8 go back to the main screen.
+5. Pads 7+8 go back to the FUNC page list.
+
+| Effect | What it does |
+|--------|--------------|
+| Oct Up | The step plays an octave higher |
+| Ratchet x2 | The note plays again at the half step |
+| Ratchet x3 | The note plays three times in the step |
+| Flip | The octave above at the half step (the 303 octave flick) |
+| Dive | The step starts an octave up and dives down onto its note |
+| Chance | The step plays on about half of the passes |
+| Rnd Note | A different note of the scale on each pass (up to 3 scale steps away) |
 
 ### Pattern chaining (pads 12+13)
 
@@ -415,7 +440,7 @@ Play the drums by hand, on the 1/16 grid. What you play is always in time.
 
 Same gesture as the acid synth: hold pads 7+8, then tap pads 3-6 to load from slot 1-4 or hold pads 3-6 for one second to save. It saves and loads all the engines together (see [Save slots](#save-slots)), from whichever screen you use. Per-drum pitch/length/volume, global FUNC parameters, tempo, swing and the selected pattern are all stored as part of it. The ROLL layer is not.
 
-Holding pads 3+4+5+6 together for 1 second while in drum mode (and not holding pads 7+8) wipes the drum beat out of all 4 slots at once, the drum version of the acid clear-all. It only clears the drum part of each slot.
+Holding pads 3+4+5+6 together for 4 seconds while in drum mode (and not holding pads 7+8) wipes the drum beat out of all 4 slots at once, the drum version of the acid clear-all. After 1 second the screen shows a countdown; let go before it ends and nothing is cleared. It only clears the drum part of each slot.
 
 ---
 
