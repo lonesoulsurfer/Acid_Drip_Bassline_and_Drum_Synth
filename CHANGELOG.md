@@ -6,7 +6,7 @@ Each section is one firmware version. When the number in the `VERSION` file chan
 
 Firmware for the new **V6 board** and the **V5 board**. The release has one `.uf2` file for each board. Use the file that matches your board (see the README). Saves from 6.2.0 should stay: the save format only adds new settings.
 
-- **V6 board support.** The sync jack has its own pin (GP8), and the screen reset is on the Pico RUN pin. On the V6 board, set SYNC OFF / IN / OUT on the SETTINGS page (hold pads 1+9, then pads 14 / 15 / 16), at any time. There is no sync switch and no power-on menu.
+- **V6 board support.** The screen reset moved to the Pico RUN pin. This freed GP8, which is now the sync jack's own pin, so GP2 is only audio. On the V6 board, set SYNC OFF / IN / OUT on the SETTINGS page (hold pads 1+9, then pads 14 / 15 / 16), at any time. There is no sync switch and no power-on menu.
 - **SFX:** a fourth synth screen with 8 live sound effects: SIREN, LASER, PWM, MOOG, TALK, ZAP, BOMB and WAH. It has its own echo, tempo sync, POLY or MONO, GLIDE and LATCH (LATCH turns pads 9-15 into a keyboard in the acid scale). The SFX settings are not saved yet.
 - **KEYS:** a fifth sound, MOOG: PAD saws through a resonant filter that sweeps up and down every 2 bars.
 - **New chords**, to match the V6 front panel:
@@ -18,7 +18,7 @@ Firmware for the new **V6 board** and the **V5 board**. The release has one `.uf
 - **PLEN page:** pads 1-8 set 1 / 2 / 3 / 4 / 6 / 8 / 12 / 16 steps, or turn CUT for any length from 1 to 16. Pads 7+8 leave FUNC, as on the TEMPO page.
 - **Drums:** pads 11 and 12 now select their pattern when you let go, so the 11+12 chord does not change the pattern.
 
-> **V5 board owners:** the V5 front panel labels show the old chords (9+10+11 and 12+13). Use the list above. The V5 `.uf2` file was built from the same source as the V6 file, but has not been tested on a V5 board yet.
+> **V5 board owners:** the V5 front panel labels show the old chords (9+10+11 and 12+13). Use the list above. The V5 `.uf2` file is built from the same source as the V6 file, and is tested on a V5 board.
 
 ## 6.1.0
 

@@ -2,6 +2,12 @@
 
 Acid Drip is a DIY groovebox with five instruments: a 16-step acid bassline synth, a second synth voice (DRIFT), a chord and note synth (KEYS), a sound-effects synth (SFX) and a 16-pattern drum machine. It uses an RP2040 (Raspberry Pi Pico), the Mozzi audio library, a 320 × 240 colour screen and 16 Cherry MX pads.
 
+<p align="center">
+  <a href="https://www.instructables.com/Acid-Drip-a-Acid-Bassline-Synth-Running-on-a-Raspb/"><img src="https://img.shields.io/badge/Build%20guide-Instructables-orange?style=for-the-badge" alt="Build guide on Instructables" /></a>
+  &nbsp;
+  <a href="https://youtu.be/anotb2mvv04"><img src="https://img.shields.io/badge/Video-YouTube-red?style=for-the-badge" alt="Video on YouTube" /></a>
+</p>
+
 <!-- V6 photos: replace the three images below when the new photos are ready. -->
 <p align="center">
   <img src="DVJM1456.JPG" width="32%" alt="Acid Drip, angle view" />
@@ -11,7 +17,13 @@ Acid Drip is a DIY groovebox with five instruments: a 16-step acid bassline synt
   <img src="CHRJ9214.JPG" width="32%" alt="Acid Drip, perspective view" />
 </p>
 
-> **Note:** The photos show an older build. Photos of the V6 board are coming soon.
+> **Note:** The photos show an older build. Photos of the V6 build are coming soon. Until then, here is the V6 board in KiCad's 3D view:
+
+<p align="center">
+  <img src="docs/images/V6_board_front_3D.png" width="48%" alt="V6 board, front (3D view)" />
+  &nbsp;
+  <img src="docs/images/V6_board_back_3D.png" width="48%" alt="V6 board, back (3D view)" />
+</p>
 
 ## Board versions
 
@@ -28,7 +40,7 @@ Acid Drip is a DIY groovebox with five instruments: a 16-step acid bassline synt
 
 - **Own sync jack.** The sync jack has its own pin (GP8), with a 1K resistor and two BAT43 clamp diodes. On the V5 board, sync and audio shared GP2 through a switch. The V6 board has no sync switch, and the drums, DRIFT, KEYS and SFX always play on their own output.
 - **Sync is a setting.** Set SYNC OFF, IN or OUT on the SETTINGS page (hold pads 1+9, then pads 14 / 15 / 16), at any time. There is no power-on menu.
-- **Screen reset on the Pico RUN pin.** The screen resets with the Pico.
+- **GP8 freed for sync.** On the V5 board, GP8 was the screen reset. On the V6 board, the screen reset is on the Pico RUN pin, so the screen resets with the Pico. This frees GP8, and GP8 is now the sync pin. GP2 is now only audio.
 - **New front panel.** The labels show the new chords: DRUM (9+10), SYNTHS (11+12), CHAINING (13+14) and MIX EDIT (15+16).
 
 **The firmware (6.3)**
@@ -217,8 +229,8 @@ Firmware for the V5 board:
 
 | Firmware | Where | Notes |
 |----------|-------|-------|
-| **6.3 and later** | The `V5-board` `.uf2` file in the [latest release](https://github.com/lonesoulsurfer/Acid_Drip_Bassline_and_Drum_Synth/releases/latest) | All the new features, including SFX. Built from the same source as the V6 file. Not tested on a V5 board yet. |
-| **6.2.0** | [Release 6.2.0](https://github.com/lonesoulsurfer/Acid_Drip_Bassline_and_Drum_Synth/releases/tag/v6.2.0) | The last firmware made only for the V5 board (ACID, DRIFT, KEYS, drums). Tested on a V5 board. |
+| **6.3 and later** | The `V5-board` `.uf2` file in the [latest release](https://github.com/lonesoulsurfer/Acid_Drip_Bassline_and_Drum_Synth/releases/latest) | All the new features, including SFX. Built from the same source as the V6 file. Tested on a V5 board. |
+| **6.2.0** | [Release 6.2.0](https://github.com/lonesoulsurfer/Acid_Drip_Bassline_and_Drum_Synth/releases/tag/v6.2.0) | The last firmware made only for the V5 board (ACID, DRIFT, KEYS, drums). |
 | **V5 (5.x) and V4** | [Release 5.1.0](https://github.com/lonesoulsurfer/Acid_Drip_Bassline_and_Drum_Synth/releases/tag/v5.1.0) | The original V5 firmware (ACID, DRIFT, drums). Source code and `.uf2` files. |
 
 On the V5 board, sync uses GP2 and the sync switch: hold pad 14 at power-on for the SYNC MODE menu. See [Sync in and sync out](docs/MANUAL.md#sync-in-and-sync-out). The V5 front panel shows the old chords (9+10+11 for the synths, 12+13 for chaining). With firmware 6.3, use 11+12 and 13+14.
