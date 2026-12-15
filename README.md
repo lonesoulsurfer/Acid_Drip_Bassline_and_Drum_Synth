@@ -17,12 +17,16 @@ Acid Drip is a DIY groovebox with five instruments: a 16-step acid bassline synt
   <img src="CHRJ9214.JPG" width="32%" alt="Acid Drip, perspective view" />
 </p>
 
-> **Note:** The photos show an older build. Photos of the V6 build are coming soon. Until then, here is the V6 board in KiCad's 3D view:
+> **Note:** The photos show an older build. Photos of the V6 build are coming soon. Until then, here are the V6 board and front panel in KiCad's 3D view:
 
 <p align="center">
   <img src="docs/images/V6_board_front_3D.png" width="48%" alt="V6 board, front (3D view)" />
   &nbsp;
   <img src="docs/images/V6_board_back_3D.png" width="48%" alt="V6 board, back (3D view)" />
+</p>
+
+<p align="center">
+  <img src="docs/images/V6_front_panel_3D.png" width="60%" alt="V6 front panel (3D view)" />
 </p>
 
 ## Board versions
