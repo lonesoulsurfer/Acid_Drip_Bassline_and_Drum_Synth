@@ -1,0 +1,1254 @@
+{
+ "panelgen": "0.34.1",
+ "note": "panelgen memory: what it generated last run, and what you deleted or edited. Keep next to the panel.",
+ "outline": [
+  "86dcbd8a-4d1b-5c9c-9a27-fbe32eb4589e"
+ ],
+ "outline_box": [
+  34.87,
+  12.27,
+  221.86,
+  144.715
+ ],
+ "generated": {
+  "slot:1ecf0b72-93ac-42e4-937a-50028d173685:main+31b151f7-2b36-4440-84ab-7db830390495:main+32464e55-03b3-44f0-835d-4be5e0cb5b2e:main+41f95ae8-d254-4e32-99ef-04f9133a530d:main+605fc7ae-0f31-40cc-8272-8af8ae8ff11e:main+61e539dd-17ef-40b7-b616-091e1b0ab246:main+75e6e55d-94b1-4270-ab69-6df107e734f7:main+8b1e73b8-a3b2-4d7e-bab0-8138cafef461:main+91f13530-c1ac-4fb0-bd5f-7fa9f65c1a6b:main+b5856eee-12d6-4191-8f2c-8b7c0f335687:main+beaac1c2-e41e-447b-b020-3f9bb75fe981:main+d889a300-46d4-4c49-9a78-2f9bf2cbc01d:main+e1738d17-9216-4056-969a-2206e4952c03:main+e4f22035-0f5f-4ecc-b9c3-d0e0b00d9822:main+f579cd1f-6719-4d8a-9042-37e4d3954d5f:main+f5f9b186-2533-45d1-831e-2a8c3dfb2dfc:main": {
+   "ref": "SW1..SW16 slot",
+   "refs": [
+    "SW1",
+    "SW2",
+    "SW3",
+    "SW4",
+    "SW5",
+    "SW6",
+    "SW7",
+    "SW8",
+    "SW9",
+    "SW10",
+    "SW11",
+    "SW12",
+    "SW13",
+    "SW14",
+    "SW15",
+    "SW16"
+   ],
+   "what": "slot",
+   "at": [
+    128.365,
+    109.86
+   ],
+   "box": [
+    51.915,
+    90.56,
+    204.815,
+    129.16
+   ],
+   "member_keys": [
+    "1ecf0b72-93ac-42e4-937a-50028d173685:main",
+    "31b151f7-2b36-4440-84ab-7db830390495:main",
+    "32464e55-03b3-44f0-835d-4be5e0cb5b2e:main",
+    "41f95ae8-d254-4e32-99ef-04f9133a530d:main",
+    "605fc7ae-0f31-40cc-8272-8af8ae8ff11e:main",
+    "61e539dd-17ef-40b7-b616-091e1b0ab246:main",
+    "75e6e55d-94b1-4270-ab69-6df107e734f7:main",
+    "8b1e73b8-a3b2-4d7e-bab0-8138cafef461:main",
+    "91f13530-c1ac-4fb0-bd5f-7fa9f65c1a6b:main",
+    "b5856eee-12d6-4191-8f2c-8b7c0f335687:main",
+    "beaac1c2-e41e-447b-b020-3f9bb75fe981:main",
+    "d889a300-46d4-4c49-9a78-2f9bf2cbc01d:main",
+    "e1738d17-9216-4056-969a-2206e4952c03:main",
+    "e4f22035-0f5f-4ecc-b9c3-d0e0b00d9822:main",
+    "f579cd1f-6719-4d8a-9042-37e4d3954d5f:main",
+    "f5f9b186-2533-45d1-831e-2a8c3dfb2dfc:main"
+   ],
+   "uuids": [
+    "d492c1cf-9213-58e4-bf62-33661b262d7b"
+   ]
+  },
+  "0471f530-0f0b-4988-8054-eeaf46ed7b79:main": {
+   "ref": "SW17",
+   "refs": [
+    "SW17"
+   ],
+   "what": "Toggle switch",
+   "at": [
+    195.04,
+    36.19
+   ],
+   "box": [
+    192.44,
+    33.59,
+    197.64,
+    38.79
+   ],
+   "member_keys": [
+    "0471f530-0f0b-4988-8054-eeaf46ed7b79:main"
+   ],
+   "uuids": [
+    "c30896db-c43e-562f-9447-e875d6deed13"
+   ]
+  },
+  "3999a470-04c2-4dfd-b14d-a6ab22f02964:main": {
+   "ref": "REF**",
+   "refs": [
+    "REF**"
+   ],
+   "what": "Mounting hole",
+   "at": [
+    209.83,
+    24.276
+   ],
+   "box": [
+    208.73,
+    23.1756,
+    210.93,
+    25.3756
+   ],
+   "member_keys": [
+    "3999a470-04c2-4dfd-b14d-a6ab22f02964:main"
+   ],
+   "uuids": [
+    "6133d848-3f0b-5ff9-bd69-20b91458b89c"
+   ]
+  },
+  "3cfff0de-512f-4574-87ba-55bc4f89ce57:main": {
+   "ref": "U1",
+   "refs": [
+    "U1"
+   ],
+   "what": "TFT 2.8in (50x80 module)",
+   "at": [
+    87.07,
+    54.17
+   ],
+   "box": [
+    51.82,
+    28.67,
+    122.32,
+    79.67
+   ],
+   "member_keys": [
+    "3cfff0de-512f-4574-87ba-55bc4f89ce57:main"
+   ],
+   "uuids": [
+    "07f0a60a-5bb2-5335-b6e2-c2ada282907d"
+   ]
+  },
+  "3cfff0de-512f-4574-87ba-55bc4f89ce57:mount0": {
+   "ref": "U1",
+   "refs": [
+    "U1"
+   ],
+   "what": "TFT 2.8in (50x80 module) mount",
+   "at": [
+    49.22,
+    76.27
+   ],
+   "box": [
+    48.12,
+    75.17,
+    50.32,
+    77.37
+   ],
+   "member_keys": [
+    "3cfff0de-512f-4574-87ba-55bc4f89ce57:mount0"
+   ],
+   "uuids": [
+    "c5f4e0af-0d23-5684-a978-883b4b828d95"
+   ]
+  },
+  "3cfff0de-512f-4574-87ba-55bc4f89ce57:mount1": {
+   "ref": "U1",
+   "refs": [
+    "U1"
+   ],
+   "what": "TFT 2.8in (50x80 module) mount",
+   "at": [
+    124.92,
+    76.27
+   ],
+   "box": [
+    123.82,
+    75.17,
+    126.02,
+    77.37
+   ],
+   "member_keys": [
+    "3cfff0de-512f-4574-87ba-55bc4f89ce57:mount1"
+   ],
+   "uuids": [
+    "6d37494c-28ad-5f70-81df-5beb72b53f94"
+   ]
+  },
+  "3cfff0de-512f-4574-87ba-55bc4f89ce57:mount2": {
+   "ref": "U1",
+   "refs": [
+    "U1"
+   ],
+   "what": "TFT 2.8in (50x80 module) mount",
+   "at": [
+    49.22,
+    32.07
+   ],
+   "box": [
+    48.12,
+    30.97,
+    50.32,
+    33.17
+   ],
+   "member_keys": [
+    "3cfff0de-512f-4574-87ba-55bc4f89ce57:mount2"
+   ],
+   "uuids": [
+    "71e83a62-f0ac-568d-8a96-bb41f4db8457"
+   ]
+  },
+  "3cfff0de-512f-4574-87ba-55bc4f89ce57:mount3": {
+   "ref": "U1",
+   "refs": [
+    "U1"
+   ],
+   "what": "TFT 2.8in (50x80 module) mount",
+   "at": [
+    124.92,
+    32.07
+   ],
+   "box": [
+    123.82,
+    30.97,
+    126.02,
+    33.17
+   ],
+   "member_keys": [
+    "3cfff0de-512f-4574-87ba-55bc4f89ce57:mount3"
+   ],
+   "uuids": [
+    "3c67da2f-a073-55e1-97e2-df924c1b11c4"
+   ]
+  },
+  "40e64b9b-0a85-43e2-b21b-f2510282282f:main": {
+   "ref": "REF**",
+   "refs": [
+    "REF**"
+   ],
+   "what": "Mounting hole",
+   "at": [
+    128.045,
+    24.276
+   ],
+   "box": [
+    126.945,
+    23.1756,
+    129.145,
+    25.3756
+   ],
+   "member_keys": [
+    "40e64b9b-0a85-43e2-b21b-f2510282282f:main"
+   ],
+   "uuids": [
+    "4f3d907f-9d79-579e-928f-8540b8045cde"
+   ]
+  },
+  "418a0039-9996-49c1-a77f-18bc26141fa3:main": {
+   "ref": "Cutoff1",
+   "refs": [
+    "Cutoff1"
+   ],
+   "what": "Pot",
+   "at": [
+    137.89,
+    64.7
+   ],
+   "box": [
+    134.14,
+    60.95,
+    141.64,
+    68.45
+   ],
+   "member_keys": [
+    "418a0039-9996-49c1-a77f-18bc26141fa3:main"
+   ],
+   "uuids": [
+    "71ae105a-3dc8-55ed-b6dc-df35289e830f"
+   ]
+  },
+  "4765659c-c537-4847-9303-79c5eafcd6b4:main": {
+   "ref": "REF**",
+   "refs": [
+    "REF**"
+   ],
+   "what": "Mounting hole",
+   "at": [
+    46.83,
+    24.276
+   ],
+   "box": [
+    45.73,
+    23.1756,
+    47.93,
+    25.3756
+   ],
+   "member_keys": [
+    "4765659c-c537-4847-9303-79c5eafcd6b4:main"
+   ],
+   "uuids": [
+    "eed96a38-61fc-55a3-a43c-bbb7be88a4dd"
+   ]
+  },
+  "6f40a78d-4298-46c5-a77d-5168588f9689:main": {
+   "ref": "level1",
+   "refs": [
+    "level1"
+   ],
+   "what": "Pot",
+   "at": [
+    137.89,
+    36.19
+   ],
+   "box": [
+    134.14,
+    32.44,
+    141.64,
+    39.94
+   ],
+   "member_keys": [
+    "6f40a78d-4298-46c5-a77d-5168588f9689:main"
+   ],
+   "uuids": [
+    "b371ede7-cceb-5a1f-8300-e3d53c8462bc"
+   ]
+  },
+  "77f37701-8972-4b36-bfaa-bbcc10b4a6a5:main": {
+   "ref": "REF**",
+   "refs": [
+    "REF**"
+   ],
+   "what": "Mounting hole",
+   "at": [
+    209.86,
+    132.715
+   ],
+   "box": [
+    208.76,
+    131.615,
+    210.96,
+    133.815
+   ],
+   "member_keys": [
+    "77f37701-8972-4b36-bfaa-bbcc10b4a6a5:main"
+   ],
+   "uuids": [
+    "9e18ea4a-22d4-5486-a348-7d8ca177455a"
+   ]
+  },
+  "7f596065-1841-4cb6-abcb-6313477c2321:main": {
+   "ref": "REF**",
+   "refs": [
+    "REF**"
+   ],
+   "what": "Mounting hole",
+   "at": [
+    128.075,
+    132.715
+   ],
+   "box": [
+    126.975,
+    131.615,
+    129.175,
+    133.815
+   ],
+   "member_keys": [
+    "7f596065-1841-4cb6-abcb-6313477c2321:main"
+   ],
+   "uuids": [
+    "241cc20f-0c7a-5e26-bf22-39a9206e37d8"
+   ]
+  },
+  "96ec2a5f-de56-40f8-8a4f-44bfa19e4495:main": {
+   "ref": "J2",
+   "refs": [
+    "J2"
+   ],
+   "what": "Jack (PCB)",
+   "at": [
+    175.99,
+    36.19
+   ],
+   "box": [
+    172.89,
+    33.09,
+    179.09,
+    39.29
+   ],
+   "member_keys": [
+    "96ec2a5f-de56-40f8-8a4f-44bfa19e4495:main"
+   ],
+   "uuids": [
+    "2c06a0d9-9dc2-5bc6-8c38-29070e03e261"
+   ]
+  },
+  "b8438f81-a21b-4213-80a9-5c52c267d02d:main": {
+   "ref": "Delay1",
+   "refs": [
+    "Delay1"
+   ],
+   "what": "Pot",
+   "at": [
+    195.04,
+    64.7
+   ],
+   "box": [
+    191.29,
+    60.95,
+    198.79,
+    68.45
+   ],
+   "member_keys": [
+    "b8438f81-a21b-4213-80a9-5c52c267d02d:main"
+   ],
+   "uuids": [
+    "870c6cb6-6a2d-5475-b525-6dd0e9103610"
+   ]
+  },
+  "c1a086d3-8165-4e4a-84e6-2b2658a8f828:main": {
+   "ref": "REF**",
+   "refs": [
+    "REF**"
+   ],
+   "what": "Mounting hole",
+   "at": [
+    46.86,
+    132.715
+   ],
+   "box": [
+    45.76,
+    131.615,
+    47.96,
+    133.815
+   ],
+   "member_keys": [
+    "c1a086d3-8165-4e4a-84e6-2b2658a8f828:main"
+   ],
+   "uuids": [
+    "036555e6-6dc4-54d5-8e2c-ba4187b54786"
+   ]
+  },
+  "ce33f05d-8533-46eb-b0e3-5110796ecb7f:main": {
+   "ref": "Resonance1",
+   "refs": [
+    "Resonance1"
+   ],
+   "what": "Pot",
+   "at": [
+    166.465,
+    64.7
+   ],
+   "box": [
+    162.715,
+    60.95,
+    170.215,
+    68.45
+   ],
+   "member_keys": [
+    "ce33f05d-8533-46eb-b0e3-5110796ecb7f:main"
+   ],
+   "uuids": [
+    "5c528fa8-b573-5246-9bff-f2a8f9e65568"
+   ]
+  },
+  "dc9ce3a2-53fc-43c1-9495-24ade0cd9481:main": {
+   "ref": "J1",
+   "refs": [
+    "J1"
+   ],
+   "what": "Jack (PCB)",
+   "at": [
+    156.94,
+    36.19
+   ],
+   "box": [
+    153.84,
+    33.09,
+    160.04,
+    39.29
+   ],
+   "member_keys": [
+    "dc9ce3a2-53fc-43c1-9495-24ade0cd9481:main"
+   ],
+   "uuids": [
+    "165675c6-bf52-5594-ba08-7a407faa2142"
+   ]
+  },
+  "case:tl": {
+   "ref": "CASE-tl",
+   "refs": [
+    "CASE-tl"
+   ],
+   "what": "case screw",
+   "at": [
+    38.87,
+    16.27
+   ],
+   "box": [
+    37.77,
+    15.17,
+    39.97,
+    17.37
+   ],
+   "member_keys": [
+    "case:tl"
+   ],
+   "uuids": [
+    "c6a74f4a-1164-5b3a-85fe-23f342710830"
+   ]
+  },
+  "case:tr": {
+   "ref": "CASE-tr",
+   "refs": [
+    "CASE-tr"
+   ],
+   "what": "case screw",
+   "at": [
+    217.86,
+    16.27
+   ],
+   "box": [
+    216.76,
+    15.17,
+    218.96,
+    17.37
+   ],
+   "member_keys": [
+    "case:tr"
+   ],
+   "uuids": [
+    "8785a7bd-ce2b-5057-b016-06bafbee1069"
+   ]
+  },
+  "case:br": {
+   "ref": "CASE-br",
+   "refs": [
+    "CASE-br"
+   ],
+   "what": "case screw",
+   "at": [
+    217.86,
+    140.715
+   ],
+   "box": [
+    216.76,
+    139.615,
+    218.96,
+    141.815
+   ],
+   "member_keys": [
+    "case:br"
+   ],
+   "uuids": [
+    "afaaa7b9-fa3b-5f59-8976-b265bb1a3c7a"
+   ]
+  },
+  "case:bl": {
+   "ref": "CASE-bl",
+   "refs": [
+    "CASE-bl"
+   ],
+   "what": "case screw",
+   "at": [
+    38.87,
+    140.715
+   ],
+   "box": [
+    37.77,
+    139.615,
+    39.97,
+    141.815
+   ],
+   "member_keys": [
+    "case:bl"
+   ],
+   "uuids": [
+    "af0c3282-5fe7-56bf-98b4-ffc747bbc507"
+   ]
+  },
+  "case:l": {
+   "ref": "CASE-l",
+   "refs": [
+    "CASE-l"
+   ],
+   "what": "case screw",
+   "at": [
+    38.87,
+    78.492
+   ],
+   "box": [
+    37.77,
+    77.3925,
+    39.97,
+    79.5925
+   ],
+   "member_keys": [
+    "case:l"
+   ],
+   "uuids": [
+    "97d70f41-e9ff-5b3c-bf62-b8c912238c8f"
+   ]
+  },
+  "case:r": {
+   "ref": "CASE-r",
+   "refs": [
+    "CASE-r"
+   ],
+   "what": "case screw",
+   "at": [
+    217.86,
+    78.493
+   ],
+   "box": [
+    216.76,
+    77.3925,
+    218.96,
+    79.5925
+   ],
+   "member_keys": [
+    "case:r"
+   ],
+   "uuids": [
+    "0545191b-51b7-51a1-a4d3-d61243e09abd"
+   ]
+  }
+ },
+ "suppressed": {},
+ "kept": {
+  "case:t": {
+   "ref": "CASE-t",
+   "refs": [
+    "CASE-t"
+   ],
+   "what": "case screw",
+   "at": [
+    128.365,
+    16.27
+   ],
+   "box": [
+    127.265,
+    15.17,
+    129.465,
+    17.37
+   ],
+   "member_keys": [
+    "case:t"
+   ],
+   "uuids": [
+    "6e48a369-7d73-591d-a3b9-eec2c72cab5c"
+   ],
+   "box_now": [
+    126.945,
+    15.17,
+    129.145,
+    17.37
+   ]
+  },
+  "case:b": {
+   "ref": "CASE-b",
+   "refs": [
+    "CASE-b"
+   ],
+   "what": "case screw",
+   "at": [
+    128.365,
+    140.715
+   ],
+   "box": [
+    127.265,
+    139.615,
+    129.465,
+    141.815
+   ],
+   "member_keys": [
+    "case:b"
+   ],
+   "uuids": [
+    "ba746459-c436-5f4a-b1e3-be754aed9b23"
+   ],
+   "box_now": [
+    126.975,
+    139.615,
+    129.175,
+    141.815
+   ]
+  }
+ },
+ "texts_generated": {
+  "3d46b1b6": {
+   "uuid": "6b2e1b9e-47ac-5186-a19e-8ad2171b79dd",
+   "at": [
+    195.04,
+    22.601
+   ],
+   "text": "on"
+  },
+  "fb23c505": {
+   "uuid": "f57913e7-fcbe-550f-bf57-04296de67de8",
+   "at": [
+    61.69,
+    87.27
+   ],
+   "text": "1"
+  },
+  "c5e5a012": {
+   "uuid": "4a68c49f-22dd-599d-961c-18cc58a457c2",
+   "at": [
+    80.74,
+    87.27
+   ],
+   "text": "2"
+  },
+  "b48ed4e5": {
+   "uuid": "414bb103-e909-5971-916e-009e4127cc89",
+   "at": [
+    99.79,
+    87.27
+   ],
+   "text": "3"
+  },
+  "e133c4e6": {
+   "uuid": "d24601a6-3923-526b-bf68-544f03bc192c",
+   "at": [
+    118.84,
+    87.27
+   ],
+   "text": "4"
+  },
+  "b4e9e8bd": {
+   "uuid": "293dd84b-2ead-557e-8e08-16c83fa44e2b",
+   "at": [
+    137.54,
+    87.27
+   ],
+   "text": "5"
+  },
+  "1aa01bb5": {
+   "uuid": "60a6ff63-903c-55bc-9895-7a7937373155",
+   "at": [
+    156.94,
+    87.27
+   ],
+   "text": "6"
+  },
+  "62c2043e": {
+   "uuid": "43837b35-f50f-510c-9229-baca854647aa",
+   "at": [
+    175.99,
+    87.27
+   ],
+   "text": "7"
+  },
+  "6ae93ab4": {
+   "uuid": "e018a9f9-5685-51bd-b9b8-0d7a0dfe68bb",
+   "at": [
+    195.04,
+    87.27
+   ],
+   "text": "8"
+  },
+  "a6e07ab6": {
+   "uuid": "032f2f41-d129-580c-a797-05f249895b00",
+   "at": [
+    61.69,
+    132.024
+   ],
+   "text": "9"
+  },
+  "067cf59a": {
+   "uuid": "8a4e6ce6-f233-505e-8fb1-2ed9f5552552",
+   "at": [
+    80.74,
+    132.024
+   ],
+   "text": "10"
+  },
+  "757c7e74": {
+   "uuid": "df8b569c-c97c-5371-9c2d-8745f88082a1",
+   "at": [
+    100.14,
+    132.024
+   ],
+   "text": "11"
+  },
+  "921750c0": {
+   "uuid": "24112667-43ce-5788-ab74-aae19fc8628c",
+   "at": [
+    118.84,
+    132.024
+   ],
+   "text": "12"
+  },
+  "a83f17d3": {
+   "uuid": "e8b2a389-d33a-5382-b4f1-a35ecb9544ed",
+   "at": [
+    138.39,
+    132.024
+   ],
+   "text": "13"
+  },
+  "d54410ac": {
+   "uuid": "db862519-373c-533b-a015-d65a02bdcd2d",
+   "at": [
+    156.59,
+    132.024
+   ],
+   "text": "14"
+  },
+  "8e561409": {
+   "uuid": "4a8116b8-f6fc-559f-a32d-9429340c58d3",
+   "at": [
+    175.99,
+    132.024
+   ],
+   "text": "15"
+  },
+  "1bd674bb": {
+   "uuid": "3d0daaf7-1e85-5463-85a5-6630512ec739",
+   "at": [
+    195.04,
+    132.024
+   ],
+   "text": "16"
+  }
+ },
+ "labels_generated": {
+  "418a0039-9996-49c1-a77f-18bc26141fa3": {
+   "uuid": "85c5c100-0b5e-5632-9721-ef2e982dac58",
+   "at": [
+    137.89,
+    50.445
+   ],
+   "auto": [
+    137.89,
+    48.2
+   ],
+   "text": "Cutoff",
+   "ref": "Cutoff1"
+  },
+  "6f40a78d-4298-46c5-a77d-5168588f9689": {
+   "uuid": "c9ab1bc5-129a-5c1e-bbbd-69ab8078110d",
+   "at": [
+    137.89,
+    22.601
+   ],
+   "auto": [
+    137.89,
+    19.69
+   ],
+   "text": "mix",
+   "ref": "level1"
+  },
+  "96ec2a5f-de56-40f8-8a4f-44bfa19e4495": {
+   "uuid": "6520c1bc-089c-522e-9306-3bc137c277b2",
+   "at": [
+    175.99,
+    22.601
+   ],
+   "auto": [
+    175.99,
+    24.09
+   ],
+   "text": "Output",
+   "ref": "J2"
+  },
+  "b8438f81-a21b-4213-80a9-5c52c267d02d": {
+   "uuid": "79b4b2aa-81d9-5d37-b888-16dc52c04518",
+   "at": [
+    195.04,
+    50.445
+   ],
+   "auto": [
+    195.04,
+    48.2
+   ],
+   "text": "Delay",
+   "ref": "Delay1"
+  },
+  "ce33f05d-8533-46eb-b0e3-5110796ecb7f": {
+   "uuid": "aba8bcfd-994d-588d-99e2-22805fd0fe27",
+   "at": [
+    166.465,
+    50.445
+   ],
+   "auto": [
+    166.465,
+    48.2
+   ],
+   "text": "Resonance",
+   "ref": "Resonance1"
+  },
+  "dc9ce3a2-53fc-43c1-9495-24ade0cd9481": {
+   "uuid": "65e61b32-8bc5-5b77-ad80-f20e98eb7d96",
+   "at": [
+    156.94,
+    22.601
+   ],
+   "auto": [
+    156.94,
+    24.09
+   ],
+   "text": "Sync",
+   "ref": "J1"
+  }
+ },
+ "label_edits": {
+  "6f40a78d-4298-46c5-a77d-5168588f9689": {
+   "dx": 0.0,
+   "dy": 2.911,
+   "text": "mix"
+  },
+  "418a0039-9996-49c1-a77f-18bc26141fa3": {
+   "dx": 0.0,
+   "dy": 2.245
+  },
+  "b8438f81-a21b-4213-80a9-5c52c267d02d": {
+   "dx": 0.0,
+   "dy": 2.245
+  },
+  "ce33f05d-8533-46eb-b0e3-5110796ecb7f": {
+   "dx": 0.0,
+   "dy": 2.245
+  },
+  "group:*pot": {
+   "l": 2.315,
+   "r": 2.315,
+   "b": 3.315,
+   "t": -1.2
+  },
+  "tab:*output": {
+   "b": 0.9,
+   "t": -9.864,
+   "r": -1.725,
+   "l": -1.725
+  },
+  "box:text:8a273b06": {
+   "r": 15.047,
+   "l": -1.731
+  },
+  "box:text:2121cd55": {
+   "r": 54.815,
+   "l": -1.731
+  },
+  "box:text:265262f3": {
+   "r": 19.14,
+   "l": -0.04
+  },
+  "box:text:01f2374f": {
+   "r": 22.405,
+   "l": 2.886
+  },
+  "box:text:676db38c": {
+   "l": 2.374,
+   "r": 18.369
+  },
+  "box:text:554a7673": {
+   "r": 20.08,
+   "l": 0.396
+  },
+  "box:text:87e009f7": {
+   "r": 20.89,
+   "l": -0.39
+  },
+  "96ec2a5f-de56-40f8-8a4f-44bfa19e4495": {
+   "dx": 0.0,
+   "dy": -1.489
+  },
+  "dc9ce3a2-53fc-43c1-9495-24ade0cd9481": {
+   "dx": 0.0,
+   "dy": -1.489
+  },
+  "box:text:80b6dc38": {
+   "b": 2.631,
+   "t": 2.631
+  }
+ },
+ "ignore_uncut": {},
+ "texts": [
+  {
+   "id": "3d46b1b6",
+   "text": "on",
+   "x": 195.04,
+   "y": 22.601
+  },
+  {
+   "id": "fb23c505",
+   "text": "1",
+   "x": 61.69,
+   "y": 87.27
+  },
+  {
+   "id": "c5e5a012",
+   "text": "2",
+   "x": 80.74,
+   "y": 87.27
+  },
+  {
+   "id": "b48ed4e5",
+   "text": "3",
+   "x": 99.79,
+   "y": 87.27
+  },
+  {
+   "id": "e133c4e6",
+   "text": "4",
+   "x": 118.84,
+   "y": 87.27
+  },
+  {
+   "id": "b4e9e8bd",
+   "text": "5",
+   "x": 137.54,
+   "y": 87.27
+  },
+  {
+   "id": "1aa01bb5",
+   "text": "6",
+   "x": 156.94,
+   "y": 87.27
+  },
+  {
+   "id": "62c2043e",
+   "text": "7",
+   "x": 175.99,
+   "y": 87.27
+  },
+  {
+   "id": "6ae93ab4",
+   "text": "8",
+   "x": 195.04,
+   "y": 87.27
+  },
+  {
+   "id": "a6e07ab6",
+   "text": "9",
+   "x": 61.69,
+   "y": 132.024
+  },
+  {
+   "id": "067cf59a",
+   "text": "10",
+   "x": 80.74,
+   "y": 132.024
+  },
+  {
+   "id": "757c7e74",
+   "text": "11",
+   "x": 100.14,
+   "y": 132.024
+  },
+  {
+   "id": "921750c0",
+   "text": "12",
+   "x": 118.84,
+   "y": 132.024
+  },
+  {
+   "id": "a83f17d3",
+   "text": "13",
+   "x": 138.39,
+   "y": 132.024
+  },
+  {
+   "id": "d54410ac",
+   "text": "14",
+   "x": 156.59,
+   "y": 132.024
+  },
+  {
+   "id": "8e561409",
+   "text": "15",
+   "x": 175.99,
+   "y": 132.024
+  },
+  {
+   "id": "1bd674bb",
+   "text": "16",
+   "x": 195.04,
+   "y": 132.024
+  },
+  {
+   "id": "8a273b06",
+   "text": "start/stop",
+   "x": 62.811,
+   "y": 83.33,
+   "box": "filled"
+  },
+  {
+   "id": "2121cd55",
+   "text": "save/load",
+   "x": 100.092,
+   "y": 83.33,
+   "box": "filled"
+  },
+  {
+   "id": "265262f3",
+   "text": "function",
+   "x": 175.925,
+   "y": 83.33,
+   "box": "filled"
+  },
+  {
+   "id": "01f2374f",
+   "text": "drum",
+   "x": 61.44,
+   "y": 135.98,
+   "box": "filled"
+  },
+  {
+   "id": "676db38c",
+   "text": "synths",
+   "x": 101.289,
+   "y": 135.98,
+   "box": "filled"
+  },
+  {
+   "id": "554a7673",
+   "text": "chaining",
+   "x": 137.573,
+   "y": 135.98,
+   "box": "filled"
+  },
+  {
+   "id": "87e009f7",
+   "text": "mix edit",
+   "x": 174.875,
+   "y": 135.98,
+   "box": "filled"
+  },
+  {
+   "id": "80b6dc38",
+   "text": "Acid filter",
+   "x": 47.7,
+   "y": 109.648,
+   "dir": "stacked",
+   "size": 2.0,
+   "box": "filled"
+  }
+ ],
+ "art_pos": {},
+ "images": [
+  {
+   "id": "1984503f",
+   "file": "path33.png",
+   "x": 88.257,
+   "y": 21.62,
+   "w": 72.8
+  }
+ ],
+ "shapes": [],
+ "lines": [],
+ "titles": [],
+ "marks": [
+  {
+   "id": "de2c02ce",
+   "on": "dc9ce3a2-53fc-43c1-9495-24ade0cd9481:main",
+   "kind": "circle",
+   "fill": false,
+   "gap": 0.0,
+   "w": 2.2,
+   "r": 1.0
+  }
+ ],
+ "bodies": [
+  {
+   "id": "d11f108e",
+   "on": "0471f530-0f0b-4988-8054-eeaf46ed7b79:main",
+   "kind": "circle",
+   "d": 7.0
+  },
+  {
+   "id": "eb2b1408",
+   "on": "96ec2a5f-de56-40f8-8a4f-44bfa19e4495:main",
+   "kind": "circle",
+   "d": 7.6
+  },
+  {
+   "id": "5fa55160",
+   "on": "dc9ce3a2-53fc-43c1-9495-24ade0cd9481:main",
+   "kind": "circle",
+   "d": 7.6
+  },
+  {
+   "id": "f4adc632",
+   "on": "ce33f05d-8533-46eb-b0e3-5110796ecb7f:main",
+   "kind": "circle",
+   "d": 15.0
+  },
+  {
+   "id": "b9ee69a2",
+   "on": "418a0039-9996-49c1-a77f-18bc26141fa3:main",
+   "kind": "circle",
+   "d": 15.0
+  },
+  {
+   "id": "5980d5d7",
+   "on": "6f40a78d-4298-46c5-a77d-5168588f9689:main",
+   "kind": "circle",
+   "d": 15.0
+  },
+  {
+   "id": "0690271a",
+   "on": "b8438f81-a21b-4213-80a9-5c52c267d02d:main",
+   "kind": "circle",
+   "d": 15.0
+  }
+ ],
+ "settings": {
+  "margin": 9.0,
+  "margin_top": 9.0,
+  "margin_right": 9.0,
+  "margin_bottom": 9.0,
+  "margin_left": 9.0,
+  "screws": "corners+mid",
+  "screw_dia": 2.2,
+  "screw_inset": 4.0,
+  "screw_head": "3",
+  "screw_slot": 0.0,
+  "rail_slot": 0.0,
+  "corner_radius": 0.0,
+  "grow": 0.0,
+  "min_web": 1.0,
+  "panel_layer": "User.1",
+  "svg": false,
+  "check_uncut": "on",
+  "copper": "back",
+  "labels": "on",
+  "label_size": 2.0,
+  "label_gap": 8.0,
+  "label_pos": "above",
+  "label_font": "Space Madness",
+  "label_bold": "off",
+  "label_caps": "off",
+  "artwork": "off",
+  "artwork_file": "",
+  "extras": "on",
+  "auto_art": "on",
+  "art_style": "Custom",
+  "art_scale": "none",
+  "art_rings": "off",
+  "art_outputs": "on",
+  "art_border": "on",
+  "art_border_radius": 7.0,
+  "art_border_gap": 3.5,
+  "art_border_width": 1.0,
+  "ring_width": 0.8,
+  "ring_gap": 0.8,
+  "art_groups": "pot",
+  "art_tabs": "off",
+  "art_title": "",
+  "art_maker": "",
+  "title_size": 5.0,
+  "title_font": "",
+  "title_bold": "on",
+  "title_vertical": "off",
+  "title_mirror": "off",
+  "knob_size": 13.0,
+  "pot_sweep": 300.0,
+  "scale_text": 1.4
+ }
+}

@@ -1,7 +1,8 @@
-# Acid Drip: bassline synth, DRIFT, KEYS and drum machine
+# Acid Drip: bassline synth, DRIFT, KEYS, SFX and drum machine
 
-Acid Drip is a DIY groovebox with four instruments: a 16-step acid bassline synth, a second synth voice (DRIFT), a chord and note synth (KEYS) and a 16-pattern drum machine. It uses an RP2040 (Raspberry Pi Pico), the Mozzi audio library, a 320 × 240 colour screen and 16 Cherry MX pads.
+Acid Drip is a DIY groovebox with five instruments: a 16-step acid bassline synth, a second synth voice (DRIFT), a chord and note synth (KEYS), a sound-effects synth (SFX) and a 16-pattern drum machine. It uses an RP2040 (Raspberry Pi Pico), the Mozzi audio library, a 320 × 240 colour screen and 16 Cherry MX pads.
 
+<!-- V6 photos: replace the three images below when the new photos are ready. -->
 <p align="center">
   <img src="DVJM1456.JPG" width="32%" alt="Acid Drip, angle view" />
   &nbsp;
@@ -10,13 +11,44 @@ Acid Drip is a DIY groovebox with four instruments: a 16-step acid bassline synt
   <img src="CHRJ9214.JPG" width="32%" alt="Acid Drip, perspective view" />
 </p>
 
-> **Note:** The photos show hardware version 1. The files in this repository are for hardware version 2. Version 2 has one more pot (for the mix).
+> **Note:** The photos show an older build. Photos of the V6 board are coming soon.
+
+## Board versions
+
+| Board | Status | Files | Firmware |
+|-------|--------|-------|----------|
+| **V6** | Current | [hardware/V6](hardware/V6/) | The `V6-board` `.uf2` file in the [latest release](https://github.com/lonesoulsurfer/Acid_Drip_Bassline_and_Drum_Synth/releases/latest) |
+| **V5** | Archived | [archive/V5](archive/V5/) | The `V5-board` `.uf2` file in the [latest release](https://github.com/lonesoulsurfer/Acid_Drip_Bassline_and_Drum_Synth/releases/latest). See [V5 board](#v5-board-archived). |
+
+> **Important:** Use the `.uf2` file for **your** board. The V6 file does not work correctly on a V5 board: on the V5 board, GP8 is the screen reset.
+
+## What is new in V6
+
+**The board**
+
+- **Own sync jack.** The sync jack has its own pin (GP8), with a 1K resistor and two BAT43 clamp diodes. On the V5 board, sync and audio shared GP2 through a switch. The V6 board has no sync switch, and the drums, DRIFT, KEYS and SFX always play on their own output.
+- **Sync is a setting.** Set SYNC OFF, IN or OUT on the SETTINGS page (hold pads 1+9, then pads 14 / 15 / 16), at any time. There is no power-on menu.
+- **Screen reset on the Pico RUN pin.** The screen resets with the Pico.
+- **New front panel.** The labels show the new chords: DRUM (9+10), SYNTHS (11+12), CHAINING (13+14) and MIX EDIT (15+16).
+
+**The firmware (6.3)**
+
+- **Two new synth engines since V5:**
+  - **KEYS:** play chords or notes on the pads, in the key of the acid pattern. 5 sounds (PAD, STAB, ORGN, EPNO, MOOG), an arpeggiator, LATCH and a looper.
+  - **SFX:** 8 live sound effects (SIREN, LASER, PWM, MOOG, TALK, ZAP, BOMB, WAH) with their own echo, tempo sync, GLIDE and LATCH.
+- New chords: pads 11+12 go through the synth screens ACID → DRIFT → KEYS → SFX, pads 13+14 start pattern chaining.
+- The whole session is saved automatically, with UNDO (pads 7+8+1), new acid sounds, step FX, drum ROLL and more. The [CHANGELOG](CHANGELOG.md) lists every change.
 
 ## Download the firmware
 
 <p align="center">
   <a href="https://github.com/lonesoulsurfer/Acid_Drip_Bassline_and_Drum_Synth/releases/latest"><img src="https://img.shields.io/badge/Download-latest%20firmware%20(.uf2)-2ea44f?style=for-the-badge" alt="Download the latest firmware" /></a>
 </p>
+
+The latest release has two `.uf2` files. Download the one for your board:
+
+- `AcidDrip-v6.3.0-V6-board.uf2` for the **V6 board**
+- `AcidDrip-v6.3.0-V5-board.uf2` for the **V5 board**
 
 > **Warning:** Do not use **Code → Download ZIP** to get the firmware. That ZIP has the source code only. It does not have the `.uf2` file. Get the `.uf2` file from the [latest release](https://github.com/lonesoulsurfer/Acid_Drip_Bassline_and_Drum_Synth/releases/latest).
 
@@ -28,28 +60,38 @@ The full build guide, with photos of each step, is on Instructables: [Acid Drip 
 
 Click the image to watch the video on YouTube.
 
-## What you need
+## What you need (V6 board)
 
 ### Hardware
 
 | Part | Details |
 |------|---------|
-| Microcontroller | Raspberry Pi Pico (RP2040) |
-| Screen | ILI9341, 320 × 240, SPI |
+| Microcontroller | Raspberry Pi Pico (RP2040). Not a Pico 2. |
+| Screen | ILI9341, 2.8 in, 320 × 240, SPI |
 | Pads | 16 × Cherry MX switches (2 rows of 8) |
-| Pots | CUT, RES, DECAY (and MIX on hardware version 2) |
-| Audio out | One 3.5 mm jack. The MIX pot blends acid (GP15) with drums, DRIFT and KEYS (GP2). |
-| Sync in or out | A second 3.5 mm jack on GP2. A switch selects audio or sync. |
+| Pots | CUTOFF, RESONANCE, DELAY (decay) and MIX |
+| Audio out | One 3.5 mm jack. Acid (GP15) and the drums, DRIFT, KEYS and SFX (GP2) meet at the mix node. The MIX pot sets the GP2 level. |
+| Sync in or out | A second 3.5 mm jack on GP8. In or out is a setting. |
+| Power | 5 V on the JST connector (J3), with a power switch. The parts list has a battery, charger and boost converter. |
 
-All parts are in the [parts list](Parts_List/). The PCB and front panel Gerber files are in [Gerber_Files](Gerber_Files/). The schematic is [Schematic.png](Schematic.png).
+All files for the V6 board are in [hardware/V6](hardware/V6/):
 
-### Wiring
+| Folder | Contents |
+|--------|----------|
+| [KiCad_PCB](hardware/V6/KiCad_PCB/) | KiCad files for the PCB (KiCad 10) |
+| [Front_Panel](hardware/V6/Front_Panel/) | KiCad and Inkscape files for the front panel. The panel is a PCB. |
+| [Gerber_Files](hardware/V6/Gerber_Files/) | Gerber files for the PCB and the front panel, ready to order |
+| [Parts_List](hardware/V6/Parts_List/) | Parts list (PDF and Excel) |
+
+The schematic is [Schematic_V6.png](hardware/V6/Schematic_V6.png) (also as [PDF](hardware/V6/Schematic_V6.pdf)).
+
+### Wiring (V6 board)
 
 ```
-TFT   : SCK=GP6  SDA=GP7  RST=GP8  DC=GP10  CS=GP13
+TFT   : SCK=GP6  SDA=GP7  DC=GP10  CS=GP13  RST=Pico RUN pin
 Pots  : CUT=GP26  RES=GP27  DCY=GP28
-Sync  : IN/OUT=GP2
-Audio : Acid=GP15   Drums/DRIFT/KEYS=GP2
+Sync  : IN/OUT=GP8 (1K + BAT43 clamp diodes)
+Audio : Acid=GP15   Drums/DRIFT/KEYS/SFX=GP2
 
 Top row pads (steps 1-8):
   GP14=pad1  GP12=pad2  GP11=pad3  GP16=pad4
@@ -59,6 +101,8 @@ Bottom row pads (steps 9-16 / FUNC select):
   GP0=pad9   GP1=pad10  GP3=pad11  GP4=pad12
   GP5=pad13  GP9=pad14  GP18=pad15 GP22=pad16
 ```
+
+The V5 board has the same pads and pots. Only the screen reset (GP8) and sync (GP2, shared with audio) are different.
 
 ### Software (only if you compile the firmware yourself)
 
@@ -80,7 +124,7 @@ A `.uf2` file is the firmware, ready to use. You do not need the Arduino IDE to 
 1. Go to the [latest release](https://github.com/lonesoulsurfer/Acid_Drip_Bassline_and_Drum_Synth/releases/latest).
 2. In the **Assets** list, click the `.uf2` file. Your browser downloads it.
 
-The latest release has the V6 firmware (6.x). To get an older version (V4 or V5), use [release 5.1.0](https://github.com/lonesoulsurfer/Acid_Drip_Bassline_and_Drum_Synth/releases/tag/v5.1.0).
+Take the file for your board: `V6-board` or `V5-board`. For older firmware, see [V5 board (archived)](#v5-board-archived).
 
 ### Step 2: Copy the file to the Pico
 
@@ -118,7 +162,7 @@ This method uses a tool from the Arduino IDE. You must install the Arduino IDE a
 $base = "$env:LOCALAPPDATA\Arduino15\packages\rp2040"
 $py = (Get-ChildItem "$base\tools\pqt-python3" -Recurse -Filter "python3*.exe" | Select-Object -First 1).FullName
 $tool = (Get-ChildItem "$base\hardware\rp2040" -Recurse -Filter uf2conv.py | Sort-Object FullName -Descending | Select-Object -First 1).FullName
-& $py -I $tool --serial COM5 --family RP2040 --deploy ".\Acid_Drip_Drum_Acid_Drift_V6-v6.2.0.uf2"
+& $py -I $tool --serial COM5 --family RP2040 --deploy ".\AcidDrip-v6.3.0-V6-board.uf2"
 ```
 
 8. Wait about 10 seconds. Acid Drip restarts with the new firmware.
@@ -131,14 +175,15 @@ This is the same method that the Arduino IDE uses when you click **Upload**.
 
 1. Install the software in [Software](#software-only-if-you-compile-the-firmware-yourself).
 2. Open `src/Acid_Drip_Drum_Acid_Drift_V6/Acid_Drip_Drum_Acid_Drift_V6.ino`. The other files in that folder open as tabs.
-3. In the **Tools** menu, set these values:
+3. Set the board near the top of the file: `#define BOARD_V6 1` for the **V6 board**, or `#define BOARD_V6 0` for the **V5 board**.
+4. In the **Tools** menu, set these values:
    - **Board:** Raspberry Pi Pico
    - **Flash Size:** 2MB (no FS)
    - **CPU Speed:** 200 MHz
    - **Optimize:** Small (-Os) (standard)
    - **USB Stack:** Pico SDK
-4. Connect the Pico.
-5. Click **Upload**.
+5. Connect the Pico.
+6. Click **Upload**.
 
 ## How to play
 
@@ -149,7 +194,7 @@ This is the same method that the Arduino IDE uses when you click **Upload**.
 3. Tap pads 1-16 to turn steps on and off.
 4. Turn **CUT**, **RES** and **DCY** to change the sound.
 5. Push pads **9+10** together for the drums. Push pads 1+2 to start the drums. Push pads 9+10 again to go back.
-6. Push pads **9+10+11** together for the next synth: ACID, then DRIFT, then KEYS.
+6. Hold pads **11+12** together for the next synth: ACID, then DRIFT, then KEYS, then SFX.
 7. Push pads **7+8** together for FUNC mode. The bottom row selects a page (sound, riff, tempo and more). The top row selects a value.
 
 Acid Drip saves your session automatically when everything is stopped. While it plays, hold pads **8+16** for 1 second to save. When the dot at the top right of the screen is green, you can disconnect the power. The next time you start Acid Drip, your session comes back.
@@ -160,20 +205,32 @@ To start again from the beginning, hold pads **1+2** for 1 to 4 seconds, then re
 
 ### Manual and quick reference
 
-The [user manual](docs/MANUAL.md) tells you how to use the acid synth, DRIFT, KEYS, the beat machine, saving, FUNC mode, MIX EDIT and sync.
+The [user manual](docs/MANUAL.md) tells you how to use the acid synth, DRIFT, KEYS, SFX, the beat machine, saving, FUNC mode, MIX EDIT and sync.
 
-The [quick reference guide](Acid_Drip_Quick_Reference_Guide.pdf) is a short summary (PDF).
+The [quick reference guide](Acid_Drip_Quick_Reference_Guide.pdf) is a short summary (PDF). It is for firmware 6.2 and does not have SFX and the new chords yet. The manual is up to date.
+
+## V5 board (archived)
+
+The V5 board is the board before V6. Its files are in [archive/V5](archive/V5/): KiCad, front panel, Gerber files, parts list and schematic. They are kept for people who have a V5 board. For a new build, use the V6 board.
+
+Firmware for the V5 board:
+
+| Firmware | Where | Notes |
+|----------|-------|-------|
+| **6.3 and later** | The `V5-board` `.uf2` file in the [latest release](https://github.com/lonesoulsurfer/Acid_Drip_Bassline_and_Drum_Synth/releases/latest) | All the new features, including SFX. Built from the same source as the V6 file. Not tested on a V5 board yet. |
+| **6.2.0** | [Release 6.2.0](https://github.com/lonesoulsurfer/Acid_Drip_Bassline_and_Drum_Synth/releases/tag/v6.2.0) | The last firmware made only for the V5 board (ACID, DRIFT, KEYS, drums). Tested on a V5 board. |
+| **V5 (5.x) and V4** | [Release 5.1.0](https://github.com/lonesoulsurfer/Acid_Drip_Bassline_and_Drum_Synth/releases/tag/v5.1.0) | The original V5 firmware (ACID, DRIFT, drums). Source code and `.uf2` files. |
+
+On the V5 board, sync uses GP2 and the sync switch: hold pad 14 at power-on for the SYNC MODE menu. See [Sync in and sync out](docs/MANUAL.md#sync-in-and-sync-out). The V5 front panel shows the old chords (9+10+11 for the synths, 12+13 for chaining). With firmware 6.3, use 11+12 and 13+14.
 
 ## Files in this repository
 
 | Folder or file | Contents |
 |----------------|----------|
-| `src/` | Firmware source (V6). Older versions are in the releases. |
-| `Acid_Drip_PCB_Kicad/` | KiCad files for the PCB |
-| `Front Panel Design/` | KiCad, Inkscape and DXF files for the front panel |
-| `Gerber_Files/` | Gerber files for the PCB and the front panel, ready to order |
-| `Parts_List/` | Parts list (PDF and Excel) |
-| `Acid_Drip_Quick_Reference_Guide.pdf` | Short summary of the controls |
+| `src/` | Firmware source. One source for both boards (`BOARD_V6`). Older versions are in the releases. |
+| `hardware/V6/` | V6 board: KiCad, front panel, Gerber files and parts list |
+| `archive/V5/` | V5 board (archived): KiCad, front panel, Gerber files, parts list and schematic |
+| `Acid_Drip_Quick_Reference_Guide.pdf` | Short summary of the controls (firmware 6.2) |
 | `docs/MANUAL.md` | User manual |
 | `CHANGELOG.md` | Changes in each firmware version |
 

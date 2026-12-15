@@ -1,4 +1,4 @@
-# Acid Drip: user manual (firmware 6.1)
+# Acid Drip: user manual (firmware 6.3)
 
 This manual tells you how to play Acid Drip. For the hardware, the build and the firmware download, see the [README](../README.md).
 
@@ -9,6 +9,7 @@ This manual tells you how to play Acid Drip. For the hardware, the build and the
 - [Acid synth](#acid-synth)
 - [DRIFT synth](#drift-synth)
 - [KEYS](#keys)
+- [SFX](#sfx)
 - [Beat Machine](#beat-machine)
 - [MIX EDIT](#mix-edit)
 - [Sync in and sync out](#sync-in-and-sync-out)
@@ -18,12 +19,12 @@ This manual tells you how to play Acid Drip. For the hardware, the build and the
 
 ## The screens
 
-Acid Drip has four engines. Each has its own screen. All of them can play at the same time; the screen only selects which engine the pads and pots control.
+Acid Drip has five engines: ACID, DRIFT, KEYS, SFX and the drums. Each has its own screen. All of them can play at the same time; the screen only selects which engine the pads and pots control.
 
 | Chord | Result |
 |-------|--------|
 | Pads 9+10 (hold 0.5 s) | Go to the drums. From the drums, go back. |
-| Pads 9+10+11 (hold 0.5 s) | Go to the next synth screen: ACID → DRIFT → KEYS → ACID. Does nothing on the drum screen. |
+| Pads 11+12 (hold 0.5 s) | Go to the next synth screen: ACID → DRIFT → KEYS → SFX → ACID. From the drums: back to the synth screen. |
 | Pads 1+2 | Play or stop the engine on the screen (not on KEYS, see [KEYS](#keys)). |
 
 The pots use **pickup** everywhere: a pot does nothing until you move it past its current value, so a value never jumps when you change screens or pages.
@@ -121,8 +122,8 @@ While you hold a step, the pots change only that step.
 | Pads 7+8 + tap pad 1 | [Undo](#undo-pads-781) |
 | Pads 8+16 (hold 1 s) | [Save now](#the-session) |
 | Pads 1+9 (hold 1 s) | SETTINGS page on or off |
-| Pads 12+13 | Pattern chaining |
-| Pads 11+12+13+14 (hold 1 s) | Acid Walks on or off |
+| Pads 13+14 | Pattern chaining |
+| Pads 9+11+13+15 (hold 1 s) | Acid Walks on or off |
 | Pads 15+16 (hold 1 s) | [MIX EDIT](#mix-edit) on or off |
 
 ### FUNC mode (pads 7+8)
@@ -136,8 +137,8 @@ Tap a bottom-row pad to choose a page. Then tap a top-row pad (1-8) to choose a 
 | 11 | SOUND | SAW / SYNC / SSAW / PWM / CSAW / FM / CZ / SUBSQ, see below |
 | 12 | WALK | OFF / BOUNCE / PROG / TURN / LIFT / ROTATE / MUTATE / RANDOM |
 | 13 | FX | FX assign, see below |
-| 14 | TEMPO | 100 / 110 / 120 / 128 / 133 / 138 / 145 / 160 BPM. Tap the TEMPO pad in time to set a tap tempo. |
-| 15 | PLEN | Pattern length: the top row sets 1-8 steps, the bottom row 9-16 |
+| 14 | TEMPO | 100 / 110 / 120 / 128 / 133 / 138 / 145 / 160 BPM. Tap the TEMPO pad in time to set a tap tempo. Or turn CUT to set any tempo from 60 to 200 BPM. |
+| 15 | PLEN | Pattern length: pads 1-8 = 1 / 2 / 3 / 4 / 6 / 8 / 12 / 16 steps. Or turn CUT to set any length from 1 to 16. |
 | 16 | PAT> | Play order: FWD / CW / ALT / REV / SKIP2 / SKIP3 / PING / RND, see below |
 
 **SOUND** sets the acid oscillator. All sounds except CSAW go through the 303 filter (CUT and RES).
@@ -204,6 +205,8 @@ Hold pads 1+9 for 1 second. The pots then set:
 | RES | TONE: the brightness limit of the filter |
 | DCY | SPD: envelope speed |
 
+On the **V6 board**, pads 14 / 15 / 16 on this page set SYNC to OFF / IN / OUT. See [Sync in and sync out](#sync-in-and-sync-out).
+
 Hold pads 1+9 again to go back. The settings are saved.
 
 ### FX assign (FUNC → pad 13)
@@ -224,19 +227,19 @@ Hold pads 1+9 again to go back. The settings are saved.
 | Chance | The step plays on about half of the passes |
 | Rnd Note | A different note of the scale on each pass (up to 3 scale steps away) |
 
-### Pattern chaining (pads 12+13)
+### Pattern chaining (pads 13+14)
 
 Link the 4 save slots into a longer sequence of up to 16 positions, in any order, with repeats.
 
-1. Press pads 12+13 together. The chain builder opens.
+1. Press pads 13+14 together. The chain builder opens.
 2. Tap pads 3/4/5/6 to add slot 1/2/3/4 to the chain. Tap a pad again to repeat that slot.
-3. Press pads 12+13 again. The chain starts to play.
+3. Press pads 13+14 again. The chain starts to play.
 
-Each position plays one full loop of that slot's pattern, then the next position starts. At the end, the chain starts again. "CH" shows next to the slot dots while a chain plays. Pads 7+8 cancel a chain that you are building. Pads 12+13 at any other time start a new chain. Chains are not saved.
+Each position plays one full loop of that slot's pattern, then the next position starts. At the end, the chain starts again. "CH" shows next to the slot dots while a chain plays. Pads 7+8 cancel a chain that you are building. Pads 13+14 at any other time start a new chain. Chains are not saved.
 
 ### Acid Walks (easter egg)
 
-Hold **pads 11+12+13+14** for 1 second. A hidden bank of 8 patterns opens, after classic acid tracks. Each has its own key, tempo, length and sound. Pads 1-8 choose a pattern. Hold the same 4 pads again to go back.
+Hold **pads 9+11+13+15** for 1 second. A hidden bank of 8 patterns opens, after classic acid tracks. Each has its own key, tempo, length and sound. Pads 1-8 choose a pattern. Hold the same 4 pads again to go back.
 
 ---
 
@@ -244,7 +247,7 @@ Hold **pads 11+12+13+14** for 1 second. A hidden bank of 8 patterns opens, after
 
 DRIFT is a second synth voice with its own 16-step pattern and 16 sound engines. Its notes follow the acid line (see FOLW), so it is always in key with acid. DRIFT plays through the GP2 output with the drums and KEYS.
 
-Go to DRIFT with **pads 9+10+11** from the acid screen.
+Go to DRIFT with **pads 11+12** from the acid screen.
 
 ### Pads and pots
 
@@ -314,7 +317,7 @@ Hold pad 16 (on the REC page) to clear all recordings.
 
 ## KEYS
 
-KEYS is a synth that you play live on the pads, in the key of the acid pattern. Go to KEYS with **pads 9+10+11** from the DRIFT screen.
+KEYS is a synth that you play live on the pads, in the key of the acid pattern. Go to KEYS with **pads 11+12** from the DRIFT screen.
 
 ### Pads
 
@@ -346,6 +349,51 @@ CUT = attack (1 ms to about 2 s), RES = release, DCY = level.
 The loop plays on every screen. A key that you hold plays over the loop.
 
 Pads 1+2 are keys on this screen, so they do not play or stop the engines here, and Reset all does not work on KEYS.
+
+---
+
+## SFX
+
+SFX is a sound-effects synth that you play live on the pads: sirens, lasers, zaps and other classic acid and dub effects. Go to SFX with **pads 11+12** from the KEYS screen. Pads 9+10 go to the drums.
+
+### Pads
+
+| Pad | Function |
+|-----|----------|
+| 1-8 | Sounds: SIREN / LASER / PWM / MOOG / TALK / ZAP / BOMB / WAH |
+| 9 | ECHO: OFF / 1/8 / 3/16 / 1/4, in time with the tempo (on release) |
+| 10 | FDBK: echo feedback LOW / MID / HIGH (on release) |
+| 11 | SYNC: ON = rates and lengths follow the tempo. OFF = free (on release) |
+| 12 | PLAY: HOLD = a sound plays while you hold the pad. ONE = a sound plays once and stops by itself (on release) |
+| 13 | OCT: -1 / 0 / +1 |
+| 14 | MODE: POLY (up to 4 sounds at once) / MONO (a new sound stops the old one) |
+| 15 | GLIDE: OFF / SHORT / LONG. Pitch changes slide. |
+| 16 | LATCH: a sound keeps playing after you let go. Tap its pad again to stop it. |
+
+PWM, MOOG, TALK, ZAP and WAH always play in the key and scale of the acid pattern. BOMB always plays once.
+
+With LATCH on, pads 9-15 become a keyboard: they play the latched sounds on the 7 notes of the acid scale. The screen chords (9+10, 11+12) do not work while LATCH is on. Turn LATCH off first.
+
+### Pots
+
+CUT = pitch (2 octaves up or down). RES and DCY change with the sound. The bar labels on the screen show what they do:
+
+| Sound | RES | DCY |
+|-------|-----|-----|
+| SIREN | LFO rate | Release |
+| LASER | Dive depth | Dive time |
+| PWM | PWM speed | Brightness |
+| MOOG | Sweep rate | Resonance |
+| TALK | Vowel (OO OH AH EH EE) | Morph |
+| ZAP | Fire rate | Release |
+| BOMB | Fall depth | Fall time |
+| WAH | Wah speed | Strum length |
+
+For the rate pots, turn right for faster.
+
+SFX has its own echo. It plays through the GP2 output with the drums, DRIFT and KEYS.
+
+> The SFX settings are not saved yet. They go back to the defaults at power-on.
 
 ---
 
@@ -454,19 +502,36 @@ Hold **pads 15+16** for 1 second. The pots then set the level of each engine:
 | RES | DRIFT |
 | DCY | Drums |
 
-The MIX pot on the board blends acid (GP15) with everything on GP2. MIX EDIT lets you balance DRIFT against the drums, which the MIX pot cannot do. Hold pads 15+16 again to go back. The levels are saved.
+The MIX pot on the board (LEVEL on some panels) sets the level of everything on GP2 (drums, DRIFT, KEYS, SFX) against acid (GP15). MIX EDIT lets you balance DRIFT against the drums, which the MIX pot cannot do. Hold pads 15+16 again to go back. The levels are saved.
 
 ---
 
 ## Sync in and sync out
 
-GP2 is shared by the drums/DRIFT/KEYS audio and the sync jack. A switch on the board selects which one gets the pin.
+Sync works differently on the two boards.
+
+### V6 board
+
+The sync jack has its own pin (GP8), so the audio always plays on its normal outputs. There is no sync switch.
+
+1. Hold **pads 1+9** for 1 second. The SETTINGS page opens.
+2. Tap **pad 14** = SYNC OFF, **pad 15** = SYNC IN, **pad 16** = SYNC OUT.
+3. Hold pads 1+9 again to go back. The setting is saved.
+
+You can change it at any time.
+
+- **Sync in:** Acid Drip follows an external clock on the sync jack: one pulse per beat (4 steps). It plays the 4 steps evenly between pulses.
+- **Sync out:** Acid Drip sends a clock to other gear: one 15 ms pulse per beat (every 4 steps).
+
+### V5 board
+
+GP2 is shared by the drums/DRIFT/KEYS/SFX audio and the sync jack. A switch on the board selects which one gets the pin.
 
 - **Normal (no sync):** hold nothing at power-on. Set the switch to audio.
-- **Sync in:** hold **pad 14** at power-on. The SYNC MODE menu opens. Press **pad 1**. Acid Drip follows an external clock on the sync jack: one pulse per beat (4 steps), and Acid Drip plays the 4 steps evenly between pulses. Set the switch to SYNC.
-- **Sync out:** hold **pad 14** at power-on, then press **pad 2**. Acid Drip sends a clock to other gear: one 15 ms pulse per beat (every 4 steps). Set the switch to SYNC.
+- **Sync in:** hold **pad 14** at power-on. The SYNC MODE menu opens. Press **pad 1**. Set the switch to SYNC.
+- **Sync out:** hold **pad 14** at power-on, then press **pad 2**. Set the switch to SYNC.
 
-In sync mode, the drums, DRIFT and KEYS play through the acid output (GP15) with acid, because GP2 is busy with the sync signal.
+In sync mode on the V5 board, the drums, DRIFT, KEYS and SFX play through the acid output (GP15) with acid, because GP2 is busy with the sync signal.
 
 > The switch and the power-on choice must match. If the switch is set to SYNC but Acid Drip starts in normal mode, audio goes into the sync line.
 
@@ -477,7 +542,7 @@ In sync mode, the drums, DRIFT and KEYS play through the acid output (GP15) with
 The RP2040 has two cores:
 
 - **Core 0:** the Mozzi audio engine for acid (GP15), the pads, the pots and the sequencer.
-- **Core 1:** the screen, and the audio for the drums, DRIFT and KEYS. It mixes them and sends them to GP2 with a separate `PWMAudio` DMA output.
+- **Core 1:** the screen, and the audio for the drums, DRIFT, KEYS and SFX. It mixes them and sends them to GP2 with a separate `PWMAudio` DMA output.
 
 The acid sequencer sends the timing to all engines, so they always stay in time.
 

@@ -1,14 +1,15 @@
 /*
  * =====================================================================
- *        Acid Drip V6 — RP2040 groovebox: ACID + DRIFT + KEYS + DRUMS
+ *        Acid Drip 6.3 — RP2040 groovebox: ACID + DRIFT + KEYS + SFX + DRUMS
  *        Acid synthesis engine ported from reference "Badass Bass"
  * =====================================================================
  *
  * TABS (all in this sketch folder — the folder name must match this file)
- *   Acid_Drip_Drum_Acid_Drift_V6.ino  acid voice, sequencer, UI, saving
+ *   Acid_Drip_Drum_Acid_Drift_V6.ino   acid voice, sequencer, UI, saving
  *   BeatMachine2.ino                  drum machine (see its header)
  *   Drift.ino                         DRIFT voice — 16 engines
  *   Keys.ino                          KEYS chords / looper / arp (see its header)
+ *   SFX.ino                           SFX sound effects voice (see its header)
  *   beats.h, sample0-7.h              drum patterns and samples
  *
  * PADS (2 rows of 8) — acid screen
@@ -39,12 +40,13 @@
  *   7+8 held + tap pad 1     UNDO the last load / riff / walk / PATT /
  *                            reset (tap again = redo). Not on KEYS.
  *   1+9       acid SETTINGS page: CUT = DPTH (env depth), RES = TONE
- *             (brightness ceiling), DCY = SPD (env speed)
+ *             (brightness ceiling), DCY = SPD (env speed).
+ *             V6 board: pads 14 / 15 / 16 here = SYNC OFF / IN / OUT
  *   9+10      DRUMS screen (and back)
- *   9+10+11   synth screens ACID -> DRIFT -> KEYS -> ACID
- *   12+13     press together: pattern CHAINING (pads 3-6 build the chain)
+ *   11+12     hold: synth screens ACID -> DRIFT -> KEYS -> SFX -> ACID
+ *   13+14     press together: pattern CHAINING (pads 3-6 build the chain)
  *   15+16     MIX EDIT: CUT = acid level, RES = DRIFT, DCY = drums
- *   11+12+13+14 hold 1 s: Acid Walks (hidden bank of 8 classic-acid patterns)
+ *   9+11+13+15 hold 1 s: Acid Walks (hidden bank of 8 classic-acid patterns)
  *
  * FUNC MODE (7+8) — bottom row picks the page, top row pads 1-8 choose:
  *   9  MODE   1-3 synth swing OFF/HALF/FULL (synths follow the drum SWNG
@@ -58,8 +60,10 @@
  *   13 FX     FX ASSIGN: pick an effect on pads 1-8 (None, Oct Up,
  *             Ratchet x2, Ratchet x3, Flip, Dive, Chance, Rnd Note), then tap steps
  *             1-16 to assign it. Long-hold pad 1 = clear all.
- *   14 TEMPO  100 110 120 128 133 138 145 160, or tap the TEMPO pad
- *   15 PLEN   pattern length: top row 1-8, bottom row 9-16
+ *   14 TEMPO  100 110 120 128 133 138 145 160, tap the TEMPO pad, or
+ *             turn CUT (60-200 BPM)
+ *   15 PLEN   pattern length: pads 1-8 = 1 2 3 4 6 8 12 16, or turn CUT
+ *             for any length 1-16. 7+8 leaves FUNC (like TEMPO).
  *   16 PAT>   FWD CW ALT REV SKIP2 SKIP3 PING RND
  *             Every mode starts on its own first step on beat 1 and stays
  *             locked to the bar. CW (pads 1-8) and PING play their end step
@@ -77,18 +81,38 @@
  *   pads 8+16 for 1 s to save (SAVING... / SAVED). A slot save also writes
  *   at once.
  *
- * WIRING (current board — next revision moves TFT RST to RUN, SYNC to GP8)
- *   TFT   : SCK=GP6, SDA=GP7, RST=GP8, DC=GP10, CS=GP13
+ * BOARD — set BOARD_V6 below to match your PCB (one source, two boards):
+ *   BOARD_V6 1  V6 board: TFT RST on the Pico RUN pin, SYNC jack on GP8.
+ *                Sync is a setting (SETTINGS page, 1+9) and can be changed
+ *                at any time; GP2 is always audio.
+ *   BOARD_V6 0  V5 board: TFT RST = GP8, SYNC shares GP2 with audio.
+ *                Hold pad 14 at power-on for the Sync menu (as before).
+ *   Do NOT run a V6-board build (BOARD_V6 1) on a V5 board: GP8 is the
+ *   TFT reset there. The releases have one .uf2 file for each board.
+ *
+ * WIRING
+ *   TFT   : SCK=GP6, SDA=GP7, DC=GP10, CS=GP13, RST=RUN (V6 board) / GP8 (V5 board)
  *   Pots  : CUT=GP26, RES=GP27, DCY=GP28
  *   Audio : GP15 = acid (Mozzi PWM); GP2 = drums + DRIFT + KEYS (DMA PWM,
- *           4x oversampled). Mixed on the PCB through the level pot —
- *           see the schematic for the output filter.
- *   Sync  : hold pad 14 at power-on to boot into Sync mode (uses GP2)
+ *           4x oversampled). GP15 -> 10K and GP2 -> 1K + level pot meet
+ *           at the mix node. The level pot only sets the GP2 level; use
+ *           MIX EDIT (15+16) to set each engine's level.
+ *   Sync  : V6 board = GP8 (1K + clamp diodes to the jack; IN or OUT).
+ *           V5 board = GP2, chosen at power-on (hold pad 14).
  *   GP23  : held high = Pico regulator in low-noise mode (see setup())
  *   Pads, top row    : GP14=1  GP12=2  GP11=3  GP16=4  GP17=5  GP19=6  GP20=7  GP21=8
  *   Pads, bottom row : GP0=9   GP1=10  GP3=11  GP4=12  GP5=13  GP9=14  GP18=15 GP22=16
  * =====================================================================
  */
+
+// =====================================================================
+// BOARD SELECT — see BOARD in the header above.
+// =====================================================================
+#ifndef BOARD_V6
+#define BOARD_V6 1          // 1 = V6 board, 0 = V5 board
+#endif
+// True only on the V5 board, where sync and drum/DRIFT/KEYS audio share GP2.
+#define SYNC_SHARES_GP2 (!BOARD_V6)
 
 // =====================================================================
 // MOZZI CONFIG - must precede all includes
@@ -227,6 +251,17 @@ extern void   kyStepHook();     // KEYS looper/ARP clock — every sequencer ste
 extern void   kyLoopResync();   // KEYS looper — transport (re)start
 extern void   kyService();      // KEYS — every control tick, any screen
 extern bool   kyLoopWantsClock(); // KEYS loop is recording/playing — keep the shared clock running
+// SFX — fourth synth screen (SFX.ino)
+int32_t       __not_in_flash_func(sfxRenderSample)();   // SFX render — RAM-resident
+extern volatile bool sfxMode;  // SFX screen is showing
+extern void   sfxInit();
+extern void   sfxEnter();
+extern void   sfxUpdateControl();
+extern void   sfxDoDraw();
+extern void   sfxService();     // SFX — every control tick, any screen (tempo -> sync/echo)
+extern void   sfxResetAll();
+extern void   sfxStepHook();    // SFX drum grid — every sequencer step
+extern volatile bool sfxFullDirty;
 // ── TIMING ENGINE (see AUDIO EVENT QUEUE in BeatMachine2.ino) ──────────
 extern void   aqPush(uint8_t type, uint32_t t, uint8_t c, uint16_t b, uint32_t a);
 extern void   aqServiceSync();     // sync mode: apply due events on core 0
@@ -296,7 +331,6 @@ extern uint32_t bmLastFlashDraw;
 extern float    bmStoredTempo;
 extern bool     bmPChord[16];
 extern bool     bmPState[16];
-extern bool     bmP11Deferred;
 extern void   bmSavePatch(uint8_t slot);
 extern void   bmLoadPatch(uint8_t slot);
 extern bool   bmPatchWasPlaying(uint8_t slot);
@@ -321,30 +355,36 @@ bool     acidPlaying      = false;
 // but for the DRIFT voice, which renders on GP2 (bmFillDrumBufferTo() in
 // BeatMachine2.ino, summed with drums there) — see the DRIFT OUTPUT
 // comment near ch2SynthMode's declaration. Acid and DRIFT can play
-// SIMULTANEOUSLY, blended by the PCB's physical mix pot; pads 9+10+11 swap
+// SIMULTANEOUSLY, blended at the PCB's mix node; pads 11+12 swap
 // ch2SynthMode, which decides which one the pad/pot surface currently
 // EDITS, not which one is audible. Each has its own independent play/stop
 // state, which is why this can't just reuse acidPlaying: start acid, swap
-// edit focus to DRIFT (9+10+11), start DRIFT too (pads 1+2) — both should
+// edit focus to DRIFT (11+12), start DRIFT too (pads 1+2) — both should
 // now be audible together (mix pot permitting), and stopping one (pads 1+2
 // again) must not touch the other's state.
 bool     driftPlaying     = false;
 
 
-// Easter egg: hold pads 11+12+13+14 (indices 10-13) together for ~1s to
-// toggle "Acid Walks" — a value strip of 8 classic-acid-inspired patterns.
-#define WALK_PAD_A 10  // pad 11
-#define WALK_PAD_B 11  // pad 12
+// Easter egg: hold pads 9+11+13+15 (indices 8,10,12,14 — every other pad of
+// the bottom row) together for ~1s to toggle "Acid Walks" — a value strip of
+// 8 classic-acid-inspired patterns.
+// 6.3 remap (was 11+12+13+14): no pair inside this chord is a chord of its
+// own (9+11, 9+13, 9+15, 11+13, 11+15, 13+15 are all free), so a slow
+// 4-finger press can never fire a 2-pad chord on the way. No top-row pads,
+// so pressing it again to leave the Walks bank (where pads 1-8 load a
+// pattern on press) cannot load a pattern by accident.
+#define WALK_PAD_A 8   // pad 9
+#define WALK_PAD_B 10  // pad 11
 #define WALK_PAD_C 12  // pad 13
-#define WALK_PAD_D 13  // pad 14
+#define WALK_PAD_D 14  // pad 15
 #define WALK_HOLD_MS 1000
 bool     walksMode    = false;  // true while the Acid Walks value strip is shown
 bool     walksArmed   = false;  // chord held, waiting for WALK_HOLD_MS
 uint32_t walksArmMs   = 0;
 uint8_t  curWalk      = 0;      // currently-loaded Acid Walks pattern index
 
-// PATTERN CHAINING: quick double-tap of pads 12+13 (indices 11-12 — reuses
-// two of the four WALK pads) toggles between:
+// PATTERN CHAINING: quick double-tap of pads 13+14 (indices 12-13) toggles
+// between:
 //   - chain-build mode: pads 3-6 (slots 1-4) tap-append to a play order,
 //     up to 16 positions, repeats allowed
 //   - chain playback: on exit, the built chain auto-plays, advancing to
@@ -355,24 +395,14 @@ uint8_t  curWalk      = 0;      // currently-loaded Acid Walks pattern index
 // time (whether currently building or currently chain-playing) drops
 // whatever chain exists and starts a fresh build.
 //
-// This DOES collide with the WALK chord in practice, despite reusing only
-// 2 of its 4 pads: a real "press all 4 together" gesture routinely lands
-// 12+13 within each other's 200ms double-tap window before 11 and 14 also
-// register, since WALK's own arm check only looks at whether all 4 are
-// down AT THE INSTANT of a press — it has no way to tell "12+13 just
-// landed, but this might still be the start of a 4-pad gesture" from "12+13
-// was a deliberate standalone double-tap". CHAIN_HOLD_MS below exists
-// solely to give WALK's other two pads a chance to prove it's the latter
-// before CHAIN commits — see the arm/fire logic in updateControl() and the
-// press-time chord check for the reasoning in full.
-#define CHAIN_PAD_A WALK_PAD_B  // pad 12
-#define CHAIN_PAD_B WALK_PAD_C  // pad 13
-#define CHAIN_HOLD_MS 150       // short — long enough for a genuine 4-finger
-                                 // WALK attempt to have landed pad 11 and/or
-                                 // pad 14 too, short enough that a deliberate
-                                 // double-tap toggle still feels immediate
+// (Up to 6.2 this was 12+13 and shared two pads with the old 11+12+13+14
+// WALK chord, which needed an abort rule. On 6.3 the two chords share no
+// pads, so that rule is gone.)
+#define CHAIN_PAD_A 12          // pad 13
+#define CHAIN_PAD_B 13          // pad 14
+#define CHAIN_HOLD_MS 150       // short delay before the toggle commits
 bool     chainMode      = false;  // chain-builder UI/input active
-bool     chainArmed     = false;  // 12+13 landed, waiting out CHAIN_HOLD_MS
+bool     chainArmed     = false;  // 13+14 landed, waiting out CHAIN_HOLD_MS
 uint32_t chainArmMs     = 0;
 bool     chainActive    = false;  // a built chain is currently playing back
 uint8_t  chain[16]      = {0};    // slot index (0-3) per chain position
@@ -575,14 +605,25 @@ static inline int32_t __not_in_flash_func(bmBusLimit)(int32_t x, uint32_t &gQ16)
 // PINS
 // =====================================================================
 #define TFT_CS    13
+#if BOARD_V6
+#define TFT_RST   -1   // V6 board: TFT RST is on the Pico RUN pin. With -1,
+                       // Adafruit_ILI9341::begin() sends a software reset
+                       // (SWRESET), so a soft reboot (UF2 upload, watchdog)
+                       // still resets the panel even though RUN stays high.
+#else
 #define TFT_RST    8
+#endif
 #define TFT_DC    10
 #define TFT_MOSI   7
 #define TFT_SCK    6
 #define POT_CUT   26
 #define POT_RES   27
 #define POT_DECAY 28
-#define SYNC_IN    2
+#if BOARD_V6
+#define SYNC_PIN   8   // V6 board: own jack (1K + BAT43 clamps), IN or OUT
+#else
+#define SYNC_PIN   2   // V5 board: shared with drum/DRIFT/KEYS audio
+#endif
 
 // SYNC IN pulse detection — interrupt-driven, not polled. DIN-sync-style
 // clock pulses (24 PPQN, the TB-303/909 standard) are commonly only 1-2ms
@@ -1152,7 +1193,7 @@ uint8_t curPreset = 0;
 
 // =====================================================================
 // EASTER EGG — "ACID WALKS" (8 patterns inspired by classic acid/303 tracks)
-// Hold pads 11+12+13+14 together for ~1s to activate. Same PresetPattern
+// Hold pads 9+11+13+15 together for ~1s to activate. Same PresetPattern
 // layout as PRESETS above (absolute semitones, key=C). These are original
 // interpretations in the spirit of each track, not transcriptions.
 // =====================================================================
@@ -1456,7 +1497,10 @@ struct FilterSettings {
   uint8_t envMode;   // ACID_ENV_CLEAN_TAG = CLEAN, anything else (incl. old saves) = CLASSIC
   uint8_t synthSwing;// 0xD0 | 0..2 (anything else, incl. old saves = OFF)
   uint8_t modeBits;  // 0xE0 | drive(b0) | sweepOff(b1) | accentLvl(b2-3); else defaults
+  uint8_t syncSel;   // V6 board: 0xB0 | SYNC_SEL_* (anything else, incl. old saves = OFF).
+                     // Sits in what was the struct's padding byte: size is unchanged.
 };
+static_assert(sizeof(FilterSettings) == 12, "FilterSettings changed size — LiveBlock/UndoSnap layout would move");
 static_assert(FILTER_ADDR + sizeof(FilterSettings) <= EEPROM_SIZE, "FilterSettings overruns EEPROM");
 static_assert(FILTER_ADDR + sizeof(FilterSettings) <= 1088, "FilterSettings overlaps the DRIFT REC blocks (CH2AUTOX_BASE)");
 static_assert(FILTER_ADDR >= 1024 + 40, "FilterSettings overlaps BM_CUSTOM_ADDR's reserved 40 bytes");
@@ -1824,15 +1868,25 @@ uint32_t gPatPos       = 0;      // steps since the pattern restarted (next to p
 bool     gPatLoopStart = false;  // the step just chosen is the first of a cycle
 
 bool     syncIn=false, syncOk=false;
-bool     syncMode=false;     // true = sync active this boot (either direction) —
-                              // pad 14 held at power-on. GP2 is repurposed away
-                              // from drum/DRIFT audio either way.
+bool     syncMode=false;     // true = sync active (either direction).
+                              //  V5 board:   chosen at power-on (hold pad 14);
+                              //              GP2 then carries sync, not audio.
+                              //  V6 board: the SYNC setting on the SETTINGS
+                              //              page (1+9, pads 14/15/16); GP8 is
+                              //              its own pin, audio is untouched.
 bool     syncOutMode=false;  // direction, valid only when syncMode is true:
-                              // false = SYNC IN (GP2 listens for an external
-                              // clock, unchanged from V4/V5). true = SYNC OUT
-                              // (GP2 generates a DIN-sync-style clock from this
-                              // device's own tempo) — pads 14+13 held together
-                              // at power-on. See setup()'s BOOT MODE DETECT.
+                              // false = SYNC IN (listens for an external
+                              // clock). true = SYNC OUT (one gate every
+                              // SYNC_STEPS_PER_PULSE steps from our tempo).
+// V6 board SYNC setting: 0 = OFF, 1 = IN, 2 = OUT. Saved with the SETTINGS page
+// (FilterSettings.syncSel) and in the session block. Applied to the pin
+// only by applySync() — never by filterApply(), so UNDO and slot loads
+// can't change the sync pin under you.
+#define SYNC_SEL_OFF 0
+#define SYNC_SEL_IN  1
+#define SYNC_SEL_OUT 2
+uint8_t  gSyncSel = SYNC_SEL_OFF;
+void syncPulseISR();
 // ── SYNC CLOCK MODEL: DIRECT ──────────────────────────────────────────
 // Matches the rest of the synth ecosystem (Freaq / Bass_Synth / Medusa):
 // SYNC OUT emits one clean digital gate per step (digitalWrite HIGH, pulled
@@ -1862,30 +1916,23 @@ uint8_t  syncOutStepCtr    = 0;      // steps since the last sync-out gate — e
 
 // ── DRIFT OUTPUT ──────────────────────────────────────────────────────
 // Settled behavior: ACID lives on GP15 (this file's updateAudio()), alone,
-// always — same as the very first single-voice design. DRIFT lives on GP2
-// instead (BeatMachine2.ino's bmFillDrumBufferTo()), additively summed with
-// drums there. GP15 and GP2 meet at a shared analog audio node on the PCB,
-// blended by a PHYSICAL mix pot — that pot, not any ratio in software, is
-// the real-time acid/DRIFT balance control, and it's continuously
-// variable rather than a fixed constant. Pads 9+10+11 swap ch2SynthMode,
-// which decides which one the pad/pot SURFACE currently edits — it has no
-// bearing on which is audible or on the mix balance; that's the physical
-// pot's job, not this flag's.
+// always. DRIFT, KEYS and drums live on GP2 (BeatMachine2.ino's
+// bmFillDrumBufferTo()), additively summed there. GP15 (through 10K) and GP2
+// (through 1K + the level pot) meet at the analog mix node on the PCB.
+// The level pot is a variable resistor in the GP2 path only: it sets how
+// loud the GP2 group is, from about equal to acid (pot at max) to louder
+// than acid (pot at min). It never mutes GP2 and never changes acid.
+// For a real per-engine balance use MIX EDIT (15+16): CUT = acid,
+// RES = DRIFT, DCY = drums — those trims CAN take drums/DRIFT below acid.
+// Pads 11+12 swap ch2SynthMode, which decides which engine the pad/pot
+// SURFACE currently edits — it has no bearing on which is audible.
 //
-// (An earlier attempt summed DRIFT digitally into THIS function instead,
-// putting both engines on GP15 together at a fixed software ratio. That
-// technically made them simultaneously audible, but left the physical mix
-// pot with nothing to blend — it can only act on GP15 vs GP2, and once
-// DRIFT was already summed into GP15 in software, there was no longer a
-// separate DRIFT signal on GP2 for the pot to bring in or take away.)
-//
-// Drums stay additively summed with DRIFT on GP2 (not a separate output),
-// so drums are present whenever the pot includes any GP2 in the blend,
-// regardless of whether DRIFT itself is currently playing.
+// (An earlier attempt summed DRIFT digitally into GP15 at a fixed ratio;
+// it was moved back to GP2 so DRIFT is in the GP2 group with drums/KEYS.)
 
 // CHANNEL 2 "DRIFT" (second synth voice) — RUNTIME-selected: hold pads
-// 9+10+11 for 1s (the layer chord; 9+10 alone is drums). The old
-// pad-11-at-boot selection is gone.
+// 11+12 (the SYNTH chord; 9+10 is drums). The old pad-11-at-boot
+// selection is gone.
 // ch2SynthMode means "DRIFT is the current EDIT FOCUS" — which screen is
 // showing, which pads/pots are wired to which engine's parameters. It does
 // NOT mean "DRIFT is audible" — that's acid's/DRIFT's own play flags
@@ -1897,8 +1944,8 @@ volatile bool ch2SynthMode = false;  // RUNTIME edit-focus selection
                                      // (volatile: core 0 flips it
                                      // mid-session, core 1's fill loop
                                      // reads it too). No longer a boot-time
-                                     // flag — selected by the 9+10(+11)
-                                     // layer chord.
+                                     // flag — selected by the 11+12
+                                     // SYNTH chord.
 
 // seqIsRunningForDisplay(): "is the shared step position walking" from
 // the perspective of the playhead cursor and DRIFT's live-play gestures
@@ -1917,78 +1964,56 @@ bool seqIsRunningForDisplay() {
 
 bool     ch2EditMode    = false;  // viewing/editing channel 2: pads toggle ch2Steps[],
                                     // CUT/RES/DCY live-control octave/detune/amount
-#define LAYER_PAD_C 10            // pad 11 — the DRIFT selector in the layer chord
-bool     p11Deferred    = false;  // pad 11 pressed while 9/10 held — action
-                                  // deferred to release (chord may be forming)
 bool     layerArmed     = false;  // pads 9+10 landed; waiting out LAYER_HOLD_MS
-                                  // before firing, so pad 11 has time to land too
 uint32_t layerArmMs = 0;
-#define  LAYER_HOLD_MS 500        // short hold, NOT an accidental-trigger guard —
-                                  // it exists purely to give pad 11 a window to
-                                  // arrive after 9/10 without the chord already
-                                  // having fired as DRUMS
+#define  LAYER_HOLD_MS 500        // short hold before 9+10 (DRUMS) or 11+12
+                                  // (synth screens) fires
+// SYNTH chord (pads 11+12, 6.3 remap — was 9+10+11). Its own pair, so it
+// no longer has to share pads 9/10 with DRUMS, and nothing waits for a
+// third pad. Same short hold as the layer chord.
+#define SYNTH_PAD_A 10            // pad 11
+#define SYNTH_PAD_B 11            // pad 12
+bool     synthArmed     = false;  // pads 11+12 landed; waiting out LAYER_HOLD_MS
+uint32_t synthArmMs     = 0;
+// Same pads on the DRUM screen: 11+12 held = back to the synth screen
+// (armed by BeatMachine2.ino's pad scan, fired in updateControl()).
+bool     drumSynthArmed = false;
+uint32_t drumSynthArmMs = 0;
 
-// SECOND-LAYER chord (pads 9+10, optionally +11). Arms the instant 9+10
-// complete, then fires after LAYER_HOLD_MS. WHICH engine is decided AT
-// FIRE TIME by whether pad 11 is also down: 9+10 = DRUMS, 9+10+11 =
-// DRIFT (channel 2) — EXCEPT from inside drums itself, where 9+10+11 is
-// a deliberate no-op (see the bmMode check below). Called from both this
-// file's and BeatMachine2.ino's pad scans (one translation unit) so
-// either mode can trigger it identically.
+// LAYER chord (pads 9+10): DRUMS screen, and back. Called from both this
+// file's and BeatMachine2.ino's pad scans (one translation unit) so either
+// screen fires it the same way. doModeSwitch() just toggles bmMode; entering
+// or leaving is never refused (drums additively share GP2 with DRIFT, never
+// displacing it, and don't touch acid on GP15 at all).
 void fireLayerChord() {
-  bool wantDrift = (digitalRead(PAD_PINS[LAYER_PAD_C]) == LOW);
-  if (wantDrift && bmMode) {
-    // 9+10+11 pressed WHILE IN DRUMS — no-op, deliberately. This chord's
-    // job while in drums is just the 9+10 exit-to-acid gesture; adding
-    // pad 11 into that mix was jumping straight to DRIFT, which made it
-    // too easy to land in the wrong place with an imprecise 3-pad press.
-    // Pad 11 was chord fuel here too: eat its press (bmPChord[10]) so its
-    // eventual release doesn't fall through to the deferred beat-select
-    // replay (see BeatMachine2.ino's pad-scan release handler) and select
-    // a pattern nobody asked for — the "PACIFIC ST turns on" symptom this
-    // fixes. pChord[LAYER_PAD_C] (the ACID-side array) stays untouched;
-    // it's irrelevant here since acid's own pad scan doesn't run while
-    // bmMode is true.
-    bmPChord[10] = true; bmP11Deferred = false;
+  doModeSwitch();   // sets its own dirty flags / FIFO redraw
+}
+// SYNTH chord (pads 11+12): synth screens ACID -> DRIFT -> KEYS -> SFX -> ACID.
+// Swaps which engine is the EDIT FOCUS (ch2SynthMode) — which one the pad/pot
+// surface controls. It does NOT change which engines are audible, and does
+// not touch any play/stop state (acidPlaying / driftPlaying). KEYS -> SFX is
+// handled inside kyUpdateControl() (Keys.ino), with the same pads.
+void fireSynthChord() {
+  // Both pads were chord fuel: eat their releases and clear any residue
+  // (a note-edit or hold-arm the first pad may have opened on its own).
+  for (uint8_t k = SYNTH_PAD_A; k <= SYNTH_PAD_B; k++) {
+    pChord[k] = true; pCycle[k] = 0; pNoteEdit[k] = false; pLastPotStep[k] = 255;
+    pHoldArmed[k] = false; pStepEdit[k] = 0;
+  }
+  if (!ch2SynthMode) {
+    // ACID -> DRIFT. GP2 is already running from boot (see setup()), so
+    // this only changes which engine the pads/pots control.
+    ch2SynthMode = true;
+    ch2EditMode  = true;
+  } else {
+    // DRIFT -> KEYS: persist DRIFT, hand the surface to the KEYS screen.
+    if (ch2EditMode) saveCh2Settings();
+    ch2SynthMode = false;
+    ch2EditMode  = false;
+    kyEnter();     // takes the pads/pots/screen; pushes its own redraw (4)
     return;
   }
-  if (wantDrift) {
-    // 9+10+11 — toggle DRIFT on/off, i.e. swap which of acid/DRIFT is the
-    // CURRENT EDIT FOCUS (ch2SynthMode) — which one the pad/pot surface
-    // controls. This does NOT swap which is audible: acid and DRIFT can
-    // both be playing and both be in the mix (blended by the PCB's
-    // physical mix pot) regardless of ch2SynthMode — see the DRIFT
-    // OUTPUT comment near ch2SynthMode's declaration.
-    // Each engine's own play/stop state (acidPlaying / driftPlaying) is
-    // untouched by this — swapping edit focus is a different action from
-    // starting/stopping one (pads 1+2).
-    // Pad 11 was chord fuel: eat its release and clear any pre-chord
-    // residue (a note-edit it may have opened before 9/10 landed).
-    pChord[LAYER_PAD_C]=true; p11Deferred=false;
-    pCycle[LAYER_PAD_C]=0; pNoteEdit[LAYER_PAD_C]=false; pLastPotStep[LAYER_PAD_C]=255;
-    if (!ch2SynthMode) {
-      // Turning DRIFT the EDIT FOCUS — GP2 hardware is already running
-      // from boot (see setup()), so there's nothing to start here; this
-      // only ever changes which engine the pads/pots control, never
-      // audio routing.
-      ch2SynthMode = true;
-      ch2EditMode  = true;
-    } else {
-      // DRIFT -> KEYS: persist DRIFT, hand the surface to the KEYS screen
-      // (Keys.ino). KEYS -> ACID is handled inside kyUpdateControl().
-      if (ch2EditMode) saveCh2Settings();
-      ch2SynthMode = false;
-      ch2EditMode  = false;
-      kyEnter();     // takes the pads/pots/screen; pushes its own redraw (4)
-      return;
-    }
-    ui.dirty=true; ui.fullDirty=true; ui.barDirty=true; ui.infoDirty=true;
-  } else {
-    // 9+10 — DRUMS. doModeSwitch() just toggles bmMode; entering or
-    // leaving is never refused (drums additively share GP2 with DRIFT,
-    // never displacing it, and don't touch acid on GP15 at all).
-    doModeSwitch();   // sets its own dirty flags / FIFO redraw
-  }
+  ui.dirty=true; ui.fullDirty=true; ui.barDirty=true; ui.infoDirty=true;
 }
 // Sound-engine selection lives on the CH2 FUNC page (SND, slot 1) while
 // ch2EditMode is on — ch1's FUNC_SOUND is ch1's in every mode (the old
@@ -2829,6 +2854,15 @@ uint8_t  syncPulse   = 0;
 // HELPERS
 // =====================================================================
 uint32_t    bpm2us(uint16_t b)  { return 60000000UL / b / 4; }
+// FUNC TEMPO page: CUT pot range (6.3). Tap tempo still reaches 40-300.
+#define TEMPO_POT_MIN 60
+#define TEMPO_POT_MAX 200
+// Set when a preset pad or tap tempo writes seq.tempo / a PLEN pad writes
+// seq.len. The CUT pot then goes inert until it is MOVED again. Without
+// this, ADC noise on a resting pot re-wrote its own value on top of the
+// preset/tap a moment later — presets and tap looked dead.
+bool gTempoPotReArm = false;
+bool gPlenPotReArm  = false;
 const char* nName(uint8_t i)    { return NNAMES[i % 12]; }
 uint8_t     nOct(uint8_t i)     { return i / 12; }
 
@@ -3827,6 +3861,7 @@ void advanceStep() {
     } else if (!gPassArmed) gPassPartial = true;
   }
   kyStepHook();     // KEYS looper + ARP (Keys.ino) — runs on every screen
+  sfxStepHook();    // SFX drum grid for SYNC (SFX.ino) — every screen
   if (kwMode > 0) kwTick();
 
   // Acid note logic only fires when acid is independently playing.
@@ -4307,6 +4342,14 @@ void filterFill(FilterSettings& f) {
   f.envMode  = gAcidEnvClean ? ACID_ENV_CLEAN_TAG : ACID_ENV_CLASSIC_TAG;
   f.synthSwing = (uint8_t)(0xD0 | (gSynthSwing % 3));
   f.modeBits   = (uint8_t)(0xE0 | (gAcidDriveOn ? 1 : 0) | (gAccSweepOn ? 0 : 2) | ((gAccentLvl % 3) << 2));
+  f.syncSel    = (uint8_t)(0xB0 | (gSyncSel % 3));
+}
+// SYNC setting from a saved block — boot only (loadFilterSettings, then the
+// session block). Sets gSyncSel; setup() then calls applySync(). Kept out of
+// filterApply() so UNDO / slot loads never change the sync pin.
+static void syncSelFrom(const FilterSettings& f) {
+  if (f.valid != FILTER_VALID) return;
+  gSyncSel = ((f.syncSel & 0xF0) == 0xB0 && (f.syncSel & 0x0F) <= 2) ? (f.syncSel & 0x0F) : SYNC_SEL_OFF;
 }
 void saveFilterSettings() {
   FilterSettings f;
@@ -4368,6 +4411,14 @@ struct LiveBlock {
   uint8_t ky[LIVE_KY_N];
 };
 static_assert(LIVE_ADDR + sizeof(LiveBlock) <= EEPROM_SIZE, "LIVE overruns EEPROM_SIZE");
+// SFX screen settings (SFX.ino) — 16 bytes in the free tail after LIVE
+// (LIVE is 258 bytes: 3784..4041).
+#define SFX_SAVE_ADDR 4064
+static_assert(LIVE_ADDR + sizeof(LiveBlock) <= SFX_SAVE_ADDR, "SFX save block overlaps LIVE");
+static_assert(SFX_SAVE_ADDR + 16 <= EEPROM_SIZE, "SFX save block overruns EEPROM_SIZE");
+extern void sfxLoad();
+extern bool sfxSaveService(uint32_t now);   // true = wrote to the EEPROM RAM copy
+extern bool bmGp2Quiet();                   // BeatMachine2.ino: GP2 mix near-silent ~250 ms
 static_assert(EEPROM_SIZE <= 4096, "RP2040 EEPROM emulation is one 4 KB sector");
 extern void bmLiveGet(uint8_t* b); extern void bmLiveSet(const uint8_t* b);
 extern void kyLiveGet(uint8_t* b); extern void kyLiveSet(const uint8_t* b);
@@ -4394,11 +4445,13 @@ void sessionLoad() {                   // setup(): AFTER bmInit() + kyInit() (+ 
     kyLiveSet(L.ky);
     mixApply(L.mix);
     filterApply(L.filt);
+    syncSelFrom(L.filt);
   } else {                             // first boot after the update: the old SESSION block
     SessionBlock s; EEPROM.get(SESSION_ADDR, s);
     if (s.valid == SESSION_VALID && s.ver == 1) { bmSessionSet(s.bm); kySessionSet(s.ky); }
   }
   liveBuild(liveLast);                 // baseline = what's live now
+  sfxLoad();                           // SFX screen settings (SFX.ino)
 }
 // loop1() (core 1), before the deferred commit. Reads core-0 state (a torn read
 // just looks like a change and is caught again on the next pass).
@@ -4408,6 +4461,7 @@ void sessionService() {
   const uint32_t now = millis();
   if (now - lastPoll < 250) return;
   lastPoll = now;
+  if (sfxSaveService(now)) { saveCommit = true; gSaveReqMs = millis(); }   // SFX settings (SFX.ino)
   liveBuild(cur);
   if (liveForceSave) {                 // a reset: store it now
     liveForceSave = false;
@@ -4494,6 +4548,7 @@ void loadFilterSettings() {
   FilterSettings f;
   EEPROM.get(FILTER_ADDR, f);
   filterApply(f);
+  syncSelFrom(f);
 }
 void filterApply(const FilterSettings& f) {
   if (f.valid != FILTER_VALID) return;   // no saved settings — keep SEED defaults
@@ -4687,6 +4742,7 @@ void doFuncSelect(uint8_t padIdx) {
       seq.interval = bpm2us(seq.tempo);
     }
     tapLastMs = nowT;
+    gTempoPotReArm = true;   // CUT pot must move again to take over
     ui.dirty=true; ui.barDirty=true; ui.valDirty=true; ui.infoDirty=true;
     return;
   }
@@ -4890,6 +4946,7 @@ void doFuncApply(uint8_t slot) {
       seq.tempo    = TEMPO_PRESETS[constrain(slot, 0, 7)];
       seq.interval = bpm2us(seq.tempo);
       tapCount = 0; tapLastMs = 0; tapSumMs = 0;
+      gTempoPotReArm = true;   // CUT pot must move again to take over
       ui.dirty=true; ui.barDirty=true;
       break;
     default: break;
@@ -5482,9 +5539,7 @@ void drawBars() {
 
   static int      prevCw      = -1;
   static int      prevResW    = -1;
-  static int      prevBpmW    = -1;
   static int      prevDcyw    = -1;
-  static uint16_t prevTempo   = 0;
   static bool     prevTempMode= false;
   static bool     prevMixEdit = false;
   static bool     prevSetEdit = false;   // tracks SETTINGS-mode transitions
@@ -5525,17 +5580,60 @@ void drawBars() {
   // you turned the pot. The gain WAS changing; you just couldn't see it.
   // The DRIFT and DRUM mix bars below already tested their own mix level;
   // only this one was inverted.
+#if BOARD_V6
+  // SETTINGS page, V6 board: the SYNC setting sits right of the DPTH value
+  // (x 254-319, that row's spare space). Pads 14/15/16 = OFF/IN/OUT.
+  static uint8_t prevSyncShown = 255;
+  auto drawSyncTag = [&]() {
+    static const char* const SYNC_NAMES[3] = {"OFF", "IN", "OUT"};
+    tft.fillRect(254, bY, 66, bBarH+1, C_BG);
+    tft.setTextColor(gSyncSel == SYNC_SEL_OFF ? C_DGR : (gSyncSel == SYNC_SEL_OUT ? C_MGN : C_CYN));
+    tft.setCursor(254, bY); tft.print("SYNC "); tft.print(SYNC_NAMES[gSyncSel % 3]);
+    prevSyncShown = gSyncSel;
+  };
+#endif
+  // 6.3: on the FUNC TEMPO page the CUT pot sets BPM, so the BPM bar
+  // lives in the CUT row (it used to sit in the RES row).
+  const bool tempoCut = funcMode && funcSel == FUNC_TEMPO && !setEditMode && !mixEditMode && !ch2EditMode;
+  static bool     prevTempoCut = false, prevTempoFlash = false, walkTagForce = false;
+  static uint16_t prevTempoCutVal = 0;
+  if (tempoCut) {
+    const bool flash = (tapLastMs > 0 && (millis() - tapLastMs) < 200);
+    if (!prevTempoCut || seq.tempo != prevTempoCutVal || flash != prevTempoFlash) {
+      const int bw = constrain(((int)(seq.tempo - 40) * FW) / 260, 0, FW);
+      drawBarFill(bY + 1, bw, flash ? C_WHT : C_CYN);
+      tft.fillRect(224, bY, 96, bBarH+1, C_BG);
+      tft.fillRect(0, bY, 36, bBarH+1, C_BG);
+      tft.setTextColor(C_CYN); tft.setCursor(4,   bY); tft.print("BPM");
+      tft.setTextColor(C_CYN); tft.setCursor(224, bY); tft.print(seq.tempo);
+      if (!prevTempoCut) tft.drawRect(36, bY, 180, bBarH, C_CYN);
+      prevTempoCutVal = seq.tempo; prevTempoFlash = flash;
+    }
+    prevTempoCut = true;
+  } else if (prevTempoCut) {
+    // Leaving TEMPO: put the CUT label, border and fill back, and let the
+    // Acid Walks name repaint at x=224.
+    prevTempoCut = false;
+    tft.fillRect(0, bY, 36, bBarH+1, C_BG);
+    tft.fillRect(224, bY, 96, bBarH+1, C_BG);
+    tft.setTextColor(C_WHT); tft.setCursor(4, bY); tft.print("CUT");
+    tft.drawRect(36, bY, 180, bBarH, C_DGR);
+    prevCw = -1; walkTagForce = true;
+  }
   int cw = setEditMode ? constrain((gEnvCutNorm * FW) / 255, 0, FW)
          : mixEditMode ? constrain((mixAcidLevel * FW) / 255, 0, FW)
          : ch2EditMode ? constrain((int)((ch2OctDisplay * FW) / 1023), 0, FW)
                        : constrain((gCutoffDisplay * FW) / 255, 0, FW);
-  if (cw != prevCw || mixEditMode != prevMixEdit || setEditMode != prevSetEdit || ch2EditMode != prevCh2Edit) {
+  if (!tempoCut && (cw != prevCw || mixEditMode != prevMixEdit || setEditMode != prevSetEdit || ch2EditMode != prevCh2Edit)) {
     if (setEditMode) {
       drawBarFill(bY + 1, cw, C_CYN);
       tft.fillRect(224, bY, 96, bBarH+1, C_BG);
       tft.fillRect(0, bY, 36, bBarH+1, C_BG);
       tft.setTextColor(C_CYN); tft.setCursor(4, bY); tft.print("DPTH");
       tft.setTextColor(C_CYN); tft.setCursor(224, bY); tft.print(gEnvCutNorm);
+#if BOARD_V6
+      drawSyncTag();
+#endif
     } else if (mixEditMode) {
       drawBarFill(bY + 1, cw, C_AMB);
       tft.fillRect(224, bY, 96, bBarH+1, C_BG);
@@ -5546,13 +5644,18 @@ void drawBars() {
     }
     prevCw = cw;
   }
+#if BOARD_V6
+  if (setEditMode && gSyncSel != prevSyncShown) drawSyncTag();
+  if (!setEditMode) prevSyncShown = 255;   // repaint on the next entry
+#endif
 
   // EASTER EGG: show the active Acid Walks track name to the right of the
   // CUT bar (this area is otherwise unused on this row).
-  if (!mixEditMode && !setEditMode) {
+  if (!mixEditMode && !setEditMode && !tempoCut) {
     static bool prevWalksMode = false;
     static uint8_t prevWalkShown = 255;
-    if (walksMode != prevWalksMode || (walksMode && curWalk != prevWalkShown)) {
+    if (walkTagForce || walksMode != prevWalksMode || (walksMode && curWalk != prevWalkShown)) {
+      walkTagForce = false;
       tft.fillRect(224, bY, 96, bBarH+1, C_BG);
       if (walksMode) {
         tft.setTextColor(C_AMB);
@@ -5563,8 +5666,8 @@ void drawBars() {
     }
   }
 
-  // RES / BPM / MIX(DRIFT)
-  bool tempoMode = (funcMode && funcSel == FUNC_TEMPO);
+  // RES / MIX(DRIFT). (6.3: BPM moved to the CUT row — see above.)
+  const bool tempoMode = false;
   if (setEditMode) {
     int rsw = constrain(((gHpCutMax - 110) * FW) / 80, 0, FW);   // brighter = fuller bar
     if (rsw != prevResW || setEditMode != prevSetEdit) {
@@ -5583,18 +5686,6 @@ void drawBars() {
       tft.fillRect(0, bY+bP, 36, bBarH+1, C_BG);
       tft.setTextColor(C_AMB); tft.setCursor(4, bY+bP); tft.print("DRFT");
       prevResW = dmw;
-    }
-  } else if (tempoMode) {
-    int bw = constrain(((int)(seq.tempo - 40) * FW) / 260, 0, FW);
-    bool flash = (tapLastMs > 0 && (millis() - tapLastMs) < 200);
-    if (bw != prevBpmW || tempoMode != prevTempMode || seq.tempo != prevTempo || flash || mixEditMode != prevMixEdit) {
-      drawBarFill(bY + bP + 1, bw, flash ? C_WHT : C_CYN);
-      tft.fillRect(224, bY+bP, 96, bBarH+1, C_BG);
-      tft.fillRect(0, bY+bP, 36, bBarH+1, C_BG);
-      tft.setTextColor(C_CYN); tft.setCursor(4,   bY+bP); tft.print("BPM");
-      tft.setTextColor(C_CYN); tft.setCursor(224, bY+bP); tft.print(seq.tempo);
-      if (tempoMode != prevTempMode) tft.drawRect(36, bY+bP, 180, bBarH, C_CYN);
-      prevBpmW = bw; prevTempo = seq.tempo; prevTempMode = tempoMode;
     }
   } else {
     int rw = ch2EditMode ? (constrain((int)ch2AmtDisplay, 0, 1023) * FW) / 1023
@@ -5624,6 +5715,9 @@ void drawBars() {
       tft.fillRect(0, bY+bP*2, 36, bBarH+1, C_BG);
       tft.setTextColor(C_CYN); tft.setCursor(4, bY+bP*2); tft.print("SPD");
       tft.setTextColor(C_CYN); tft.setCursor(224, bY+bP*2); tft.print(gEnvDecayDiv);
+#if BOARD_V6
+      tft.setTextColor(C_DGR); tft.setCursor(254, bY+bP*2); tft.print("P14-16");
+#endif
       prevDcyw = spw;
     }
     prevSetEdit = true;
@@ -5686,7 +5780,7 @@ void drawInfoStrip() {
     tft.setTextSize(1);
     tft.setTextColor(C_CH2);
     tft.setCursor(4, ty);
-    bmPrintFed("DRIFT EDIT - FUNC:NOTE = play top row; 9+10+11=exit, 9+10=drums");
+    bmPrintFed("DRIFT EDIT - FUNC:NOTE = play top row; 11+12=KEYS, 9+10=drums");
     return;
   }
 
@@ -5975,20 +6069,24 @@ void drawMain() {
     if (val < BFW) tft.fillRect(BFX + val, fy, BFW - val, BFH, C_BG);
   };
 
-  bool tempoMode = (funcMode && funcSel == FUNC_TEMPO);
-  if (tempoMode) {
-    tft.setTextColor(C_CYN); tft.setCursor(4, BAR_Y+BAR_P); tft.print("BPM");
-    int bw = constrain(((int)(seq.tempo - 40) * BFW) / 260, 0, BFW);
-    drawBarFillM(BAR_Y + BAR_P + 1, bw, C_CYN);
-    tft.drawRect(36, BAR_Y+BAR_P, 180, BAR_BARH, C_CYN);
-    tft.setTextColor(C_CYN); tft.setCursor(224, BAR_Y+BAR_P); tft.print(seq.tempo);
-  } else {
+  {
     int rw = (constrain((int)gResonanceDisplay, 0, 1023) * BFW) / 1023;
     drawBarFillM(BAR_Y + BAR_P + 1, rw, C_YEL);
   }
 
-  int cw = constrain((gCutoffDisplay * BFW) / 255, 0, BFW);
-  drawBarFillM(BAR_Y + 1, cw, C_RED);
+  // 6.3: on the TEMPO page the CUT row shows BPM (CUT pot sets tempo).
+  if (funcMode && funcSel == FUNC_TEMPO && !setEditMode && !mixEditMode && !ch2EditMode) {
+    tft.fillRect(0, BAR_Y, 36, 8, C_BG);
+    tft.setTextColor(C_CYN); tft.setCursor(4, BAR_Y); tft.print("BPM");
+    int bw = constrain(((int)(seq.tempo - 40) * BFW) / 260, 0, BFW);
+    drawBarFillM(BAR_Y + 1, bw, C_CYN);
+    tft.drawRect(36, BAR_Y, 180, BAR_BARH, C_CYN);
+    tft.fillRect(224, BAR_Y, 96, BAR_BARH+1, C_BG);
+    tft.setTextColor(C_CYN); tft.setCursor(224, BAR_Y); tft.print(seq.tempo);
+  } else {
+    int cw = constrain((gCutoffDisplay * BFW) / 255, 0, BFW);
+    drawBarFillM(BAR_Y + 1, cw, C_RED);
+  }
 
   int dcyw = dcyBarWidth(BFW);
   drawBarFillM(BAR_Y + BAR_P*2 + 1, dcyw, C_MGR);
@@ -6108,7 +6206,7 @@ void drawChainMode() {
   tft.setCursor(4, footY+4);
   bmPrintFed("tap pads 3-6 to add to the chain");
   tft.setCursor(4, footY+16);
-  bmPrintFed("12+13 = play chain   FUNC = cancel");
+  bmPrintFed("13+14 = play chain   FUNC = cancel");
 }
 
 // =====================================================================
@@ -6350,7 +6448,7 @@ void doModeSwitch() {
     // silent until started (pads 1+2, handled entirely in
     // BeatMachine2.ino's bmMode-gated block).
     bmAcidWasRunning = acidPlaying;  // keep legacy flag in sync
-    if (!syncMode && !bmAlarmStarted) bmStartAudio();  // no-op safety net; setup() already started it
+    if (!(SYNC_SHARES_GP2 && syncMode) && !bmAlarmStarted) bmStartAudio();  // no-op safety net; setup() already started it
     bmFullDirty = true;
     bmStoredTempo = (float)seq.tempo;   // display tracks the shared clock
     bmPotLocked = true;
@@ -6381,9 +6479,17 @@ void doModeSwitch() {
     // would desync them from the GPIO, causing a spurious doPadPress()
     // on the next tick and a doPadRelease() step-toggle when the user
     // eventually lifts the pads.
+    // 6.3: any pad still physically held (9+10 or 11+12, whichever chord
+    // left drums) is marked held AND chorded, so the acid scan sees no
+    // press edge and its release is absorbed. Without this, 11/12 held
+    // on exit would read as fresh acid presses (step toggles / re-arming
+    // the synth chord). Pads not held are cleared as before.
     for (byte _i=0; _i<16; _i++) {
-      if (_i == BM_SW_A || _i == BM_SW_B) continue;
-      pState[_i]=false; pLast[_i]=false;
+      if (digitalRead(PAD_PINS[_i]) == LOW) {
+        pState[_i]=true; pLast[_i]=true; pChord[_i]=true; pDeb[_i]=millis();
+      } else {
+        pState[_i]=false; pLast[_i]=false;
+      }
     }
   }
   // BM_SW_A/B (pads 9+10): keep pChord TRUE so the eventual release is
@@ -6406,10 +6512,14 @@ void doModeSwitch() {
   // pChord survives, and the release is absorbed regardless of timing.
   // pDeb is stamped so a stale debounce timer can't manufacture an edge
   // either. (No effect on audio: this is core-0 pad bookkeeping only.)
-  pChord[BM_SW_A] = true;    pChord[BM_SW_B] = true;
-  pState[BM_SW_A] = true;    pState[BM_SW_B] = true;
-  pLast[BM_SW_A]  = true;    pLast[BM_SW_B]  = true;
-  pDeb[BM_SW_A]   = millis(); pDeb[BM_SW_B]  = millis();
+  // 6.3: entering only. On leaving, the held-pad loop above already does
+  // this for whichever pads are really held (9+10 or 11+12).
+  if (bmMode) {
+    pChord[BM_SW_A] = true;    pChord[BM_SW_B] = true;
+    pState[BM_SW_A] = true;    pState[BM_SW_B] = true;
+    pLast[BM_SW_A]  = true;    pLast[BM_SW_B]  = true;
+    pDeb[BM_SW_A]   = millis(); pDeb[BM_SW_B]  = millis();
+  }
   // Note: seq.lastUs is deliberately left untouched here. The original
   // self-correcting catch-up logic in the sequencer-advance loop
   // (seq.lastUs += seq.interval, with a snap-forward only if more than
@@ -6434,17 +6544,46 @@ void doModeSwitch() {
 void syncOutPulse() {   // called once per step (right after advanceStep)
   if (!syncOutMode) return;
   if (syncOutStepCtr == 0) {            // emit on every SYNC_STEPS_PER_PULSE-th step
-    digitalWrite(SYNC_IN, HIGH);        // GP2 = the sync pin
+    digitalWrite(SYNC_PIN, HIGH);        // GP8 (V6 board) / GP2 (V5 board)
     syncOutPulseOffMs = millis() + SYNC_OUT_PULSE_MS;  // schedule the pull-low
     if (syncOutPulseOffMs == 0) syncOutPulseOffMs = 1; // 0 is the idle sentinel
   }
   if (++syncOutStepCtr >= SYNC_STEPS_PER_PULSE) syncOutStepCtr = 0;
 }
+// V6 board: (re)configure the sync pin for setting m (OFF / IN / OUT). Safe to
+// call at any time, also while playing: the ISR is detached first, then the
+// pin is set up for the new direction. OFF leaves the pin as an input with
+// a pull-down (the jack has 1K + clamp diodes, so nothing floats or fights).
+void syncOutPoll();
+void applySync(uint8_t m) {
+#if BOARD_V6
+  if (m > SYNC_SEL_OUT) m = SYNC_SEL_OFF;
+  detachInterrupt(digitalPinToInterrupt(SYNC_PIN));
+  gSyncPulseFlag    = false;
+  syncOutPulseOffMs = 0;
+  syncOutStepCtr    = 0;
+  if (m == SYNC_SEL_IN) {
+    pinMode(SYNC_PIN, INPUT_PULLDOWN);
+    attachInterrupt(digitalPinToInterrupt(SYNC_PIN), syncPulseISR, RISING);
+  } else if (m == SYNC_SEL_OUT) {
+    pinMode(SYNC_PIN, OUTPUT);
+    digitalWrite(SYNC_PIN, LOW);
+  } else {
+    pinMode(SYNC_PIN, INPUT_PULLDOWN);
+  }
+  gSyncSel    = m;
+  syncOutMode = (m == SYNC_SEL_OUT);
+  syncMode    = (m != SYNC_SEL_OFF);
+  syncOk      = syncMode;
+#else
+  (void)m;   // V5 board: sync is chosen at power-on only (shares GP2)
+#endif
+}
 void syncOutPoll() {
   if (!syncOutMode) return;
   if (!seq.running) syncOutStepCtr = 0;  // re-arm so the next start pulses on step 0
   if (syncOutPulseOffMs && (int32_t)(millis() - syncOutPulseOffMs) >= 0) {
-    digitalWrite(SYNC_IN, LOW);
+    digitalWrite(SYNC_PIN, LOW);
     syncOutPulseOffMs = 0;
   }
 }
@@ -6671,7 +6810,7 @@ void acidTimedFx() {
 // screen SYNC IN stopped tracking tempo and SYNC OUT's gate was never pulled
 // low again (stuck HIGH = no clock edges for downstream gear).
 void syncTick() {
-  syncOk = syncMode;  // sync active only when boot-selected
+  syncOk = syncMode;  // V5 board: boot-selected. V6 board: the SETTINGS SYNC setting
 
   // SYNC IN — TEMPO SUBDIVISION. Measure the interval between pulses and set
   // seq.interval to interval / SYNC_STEPS_PER_PULSE; the sequencer timer then
@@ -6770,6 +6909,7 @@ void fullSessionReset() {
   if (bmPlaying) bmStopDrums();
   seq.running = false;
   kyResetAll();
+  sfxResetAll();
   acidFactoryReset();
   ch2DoReset();
   bmDoReset();
@@ -6790,7 +6930,7 @@ void fullSessionReset() {
 void updateControl() {
   {  // RESET ALL prompt: pads 1+2 held (read raw — every screen except KEYS)
     static bool both = false; static uint32_t bothSince = 0;
-    const bool b = !kyMode && !(bmMode && bmPatternEditMode)
+    const bool b = !kyMode && !sfxMode && !(bmMode && bmPatternEditMode)
                  && digitalRead(PAD_PINS[0]) == LOW && digitalRead(PAD_PINS[1]) == LOW;
     uint8_t pr = 0;
     if (b) { if (!both) { both = true; bothSince = millis(); } pr = resetHoldClass(millis() - bothSince); }
@@ -6801,7 +6941,7 @@ void updateControl() {
      // screens as the clear itself: ACID/DRIFT and DRUMS (not KEYS, not drum
      // pattern edit). Only DRAWS the countdown — the clear fires in the pad scans.
     static bool four = false; static uint32_t fourSince = 0;
-    const bool b = !kyMode && !(bmMode && bmPatternEditMode)
+    const bool b = !kyMode && !sfxMode && !(bmMode && bmPatternEditMode)
                  && digitalRead(PAD_PINS[2]) == LOW && digitalRead(PAD_PINS[3]) == LOW
                  && digitalRead(PAD_PINS[4]) == LOW && digitalRead(PAD_PINS[5]) == LOW
                  && !(digitalRead(PAD_PINS[6]) == LOW && digitalRead(PAD_PINS[7]) == LOW);
@@ -6816,7 +6956,7 @@ void updateControl() {
   }
   {  // SAVE NOW: pads 8+16 held 1 s (read raw — every screen except KEYS)
     static bool both = false, fired = false; static uint32_t bothSince = 0;
-    const bool b = !kyMode && !(bmMode && bmPatternEditMode)
+    const bool b = !kyMode && !sfxMode && !(bmMode && bmPatternEditMode)
                  && digitalRead(PAD_PINS[7]) == LOW && digitalRead(PAD_PINS[15]) == LOW;
     if (b) {
       if (!both) { both = true; fired = false; bothSince = millis(); }
@@ -6861,11 +7001,10 @@ void updateControl() {
     ui.dirty = true; ui.barDirty = true; ui.infoDirty = true;
   }
   // Drums driven directly from acid advanceStep() — no tempo sync needed
-  // SECOND-LAYER chord fire — pads 9+10 held >= LAYER_HOLD_MS. The engine
-  // is decided in fireLayerChord() at fire time, by whether pad 11 is
-  // also physically down. pChord/pState for BM_SW_A/B are deliberately
-  // left as set (see doModeSwitch comments — resetting them here caused
-  // spurious step-toggles on release).
+  // LAYER chord fire — pads 9+10 held >= LAYER_HOLD_MS -> DRUMS (and back).
+  // pChord/pState for BM_SW_A/B are deliberately left as set (see
+  // doModeSwitch comments — resetting them here caused spurious
+  // step-toggles on release).
   if (layerArmed && (millis()-layerArmMs) >= LAYER_HOLD_MS) {
     layerArmed = false;
     fireLayerChord();
@@ -6874,11 +7013,27 @@ void updateControl() {
   if (layerArmed && (digitalRead(PAD_PINS[BM_SW_A])!=LOW || digitalRead(PAD_PINS[BM_SW_B])!=LOW)) {
     layerArmed=false;
   }
+  // SYNTH chord fire — pads 11+12 held >= LAYER_HOLD_MS -> next synth screen.
+  // Armed only by the acid/DRIFT pad scan (drums and KEYS have their own).
+  if (synthArmed && !bmMode && (millis()-synthArmMs) >= LAYER_HOLD_MS) {
+    synthArmed = false;
+    fireSynthChord();
+  }
+  if (synthArmed && (bmMode || digitalRead(PAD_PINS[SYNTH_PAD_A])!=LOW || digitalRead(PAD_PINS[SYNTH_PAD_B])!=LOW)) {
+    synthArmed=false;
+  }
+  // DRUMS -> synth: pads 11+12 held on the drum screen. Leaves drums the
+  // same way 9+10 does (doModeSwitch); the synth you were on comes back.
+  if (drumSynthArmed && bmMode && (millis()-drumSynthArmMs) >= LAYER_HOLD_MS) {
+    drumSynthArmed = false;
+    fireLayerChord();
+  }
+  if (drumSynthArmed && (!bmMode || digitalRead(PAD_PINS[SYNTH_PAD_A])!=LOW || digitalRead(PAD_PINS[SYNTH_PAD_B])!=LOW)) {
+    drumSynthArmed=false;
+  }
 
-  // PATTERN CHAINING chord fire — pads 12+13 held >= CHAIN_HOLD_MS. The
-  // hold (and the abort check right after) exist to let a genuine WALK
-  // attempt (11+12+13+14) prove itself before this commits — see
-  // CHAIN_HOLD_MS's declaration. Blocked while FUNC or FX-assign mode is
+  // PATTERN CHAINING chord fire — pads 13+14, CHAIN_HOLD_MS after the
+  // double-tap. Blocked while FUNC or FX-assign mode is
   // active so modes can't stack; tapping the gesture again at any other
   // time (building OR a chain already playing back) drops the current
   // chain and starts a fresh build, same as before this was made a hold.
@@ -6926,33 +7081,12 @@ void updateControl() {
       ui.dirty=true; ui.fullDirty=true;
     }
   }
-  // Abort if pad 11 or pad 14 comes down before the hold completes — this
-  // is what actually resolves the WALK/CHAIN collision: it means the 4-pad
-  // gesture is still forming, so let it keep forming instead of locking in
-  // CHAIN out from under it. WALK's own arm check (below) will pick this
-  // gesture up normally once all four pads are down, exactly as if CHAIN's
-  // 12+13 double-tap had never been part of it.
-  //
-  // Deliberately NOT also aborting if pad 12/13 release early: unlike
-  // layerArmed/mixEditArmed/walksArmed, this was never a HOLD gesture —
-  // it's a quick double-TAP, and taps routinely release well within
-  // CHAIN_HOLD_MS, often before the second pad even lands. Requiring both
-  // to stay down for the full window broke almost every real double-tap
-  // (this was tried and caused a full regression — chain became nearly
-  // impossible to trigger — so it's called out here to stop it coming
-  // back).
-  if (chainArmed && (digitalRead(PAD_PINS[WALK_PAD_A])==LOW || digitalRead(PAD_PINS[WALK_PAD_D])==LOW)) {
-    chainArmed=false;
-  }
-
-  // EASTER EGG: fire Acid Walks toggle when pads 11+12+13+14 held >= 1s
+  // EASTER EGG: fire Acid Walks toggle when pads 9+11+13+15 held >= 1s
   if (walksArmed && (millis()-walksArmMs) >= WALK_HOLD_MS) {
     walksArmed = false;
     walksMode  = !walksMode;
-    // Safety net: if CHAIN's 12+13 double-tap had already committed
-    // (chainMode true) in the brief window before CHAIN_HOLD_MS's abort
-    // check could catch it — or from any other stale state — force it
-    // closed here too. doDraw() checks chainMode BEFORE it ever looks at
+    // Safety net: if chainMode is somehow still open (stale state), force
+    // it closed here too. doDraw() checks chainMode BEFORE it ever looks at
     // ui.fullDirty for drawMain(), so leaving chainMode true would mean
     // walksMode toggles on successfully but the screen keeps showing the
     // chain-build UI regardless — the exact "only get the chaining
@@ -7010,6 +7144,7 @@ void updateControl() {
   }
   bmUpdateControl();   // always tick drum clock regardless of mode
   kyService();         // KEYS ARP gates / stop handling — every screen (Keys.ino)
+  sfxService();        // SFX tempo -> sync lengths / echo time — every screen (SFX.ino)
 
   // Glide and envelope always run regardless of mode — keeps acid sounding right
   // when playing simultaneously with drums
@@ -7200,6 +7335,16 @@ void updateControl() {
     kyUpdateControl();
     return;
   }
+  // SFX screen owns pads + pots (SFX.ino), same as KEYS.
+  if (sfxMode) {
+    gPotCtxReArm = true;
+    updateAcidVoice();
+    acidTimedFx();
+    ch2AutoSmooth();
+    syncTick();
+    sfxUpdateControl();
+    return;
+  }
 
   uint32_t now = millis();
 
@@ -7278,6 +7423,12 @@ void updateControl() {
       }
     }
     lockWas = lockNow;
+    // 6.3: on the FUNC TEMPO / PLEN pages the CUT pot sets BPM / length, so acid's cutoff
+    // holds still. Keep re-snapping it: on leaving the page CUT must be
+    // MOVED again before it takes the cutoff back (no jump).
+    if (ctx == 0 && funcMode && (funcSel == FUNC_TEMPO || funcSel == FUNC_PLEN) && !mixEditMode) {
+      potLive[0] = false; potSnap[0] = liveRaw[0];
+    }
     for (uint8_t L = 0; L < 3; L++) {
       if (!lockNow) {
         if (!potLive[L] && abs(liveRaw[L] - potSnap[L]) > POT_PICKUP_DELTA) potLive[L] = true;
@@ -7399,6 +7550,58 @@ void updateControl() {
   // moved to updateAcidVoice(), called below on every pass.)
   }  // end !setEditMode (synth pot ownership skipped while tweaking settings)
 
+  // 6.3: FUNC TEMPO page — CUT pot sets BPM (TEMPO_POT_MIN..MAX).
+  // Soft takeover: the pot does nothing until it moves past the pickup
+  // threshold, so opening the page never jumps the tempo. Presets and tap
+  // tempo still work; the last one you touch wins. 4-count hysteresis
+  // stops a resting knob flicking between two BPM values.
+  {
+    static bool tpWas = false, tpLive = false;
+    static int  tpSnap = 0, tpLastRaw = -100;
+    const bool tpNow = funcMode && funcSel == FUNC_TEMPO && !ch2EditMode
+                       && !mixEditMode && !setEditMode;
+    if (tpNow && (!tpWas || gTempoPotReArm)) { tpSnap = liveCut; tpLive = false; tpLastRaw = -100; }
+    gTempoPotReArm = false;
+    if (tpNow) {
+      if (!tpLive && abs(liveCut - tpSnap) > POT_PICKUP_DELTA) tpLive = true;
+      if (tpLive && abs(liveCut - tpLastRaw) >= 4) {
+        tpLastRaw = liveCut;
+        const uint16_t b = (uint16_t)(TEMPO_POT_MIN +
+            ((uint32_t)liveCut * (TEMPO_POT_MAX - TEMPO_POT_MIN) + 511) / 1023);
+        if (b != seq.tempo) {
+          seq.tempo    = b;
+          seq.interval = bpm2us(b);
+          tapCount = 0; tapLastMs = 0; tapSumMs = 0;
+          ui.dirty = true; ui.barDirty = true; ui.valDirty = true; ui.infoDirty = true;
+        }
+      }
+    }
+    tpWas = tpNow;
+  }
+  // 6.3: FUNC PLEN page — CUT pot sets pattern length 1-16 (soft
+  // takeover, same as TEMPO). The top-row pads are quick presets.
+  {
+    static bool plWas = false, plLive = false;
+    static int  plSnap = 0, plLastRaw = -100;
+    const bool plNow = funcMode && funcSel == FUNC_PLEN && !ch2EditMode
+                       && !mixEditMode && !setEditMode;
+    if (plNow && (!plWas || gPlenPotReArm)) { plSnap = liveCut; plLive = false; plLastRaw = -100; }
+    gPlenPotReArm = false;
+    if (plNow) {
+      if (!plLive && abs(liveCut - plSnap) > POT_PICKUP_DELTA) plLive = true;
+      if (plLive && abs(liveCut - plLastRaw) >= 4) {
+        plLastRaw = liveCut;
+        const uint8_t L = (uint8_t)(1 + ((uint32_t)liveCut * 15 + 511) / 1023);   // 1..16
+        if (L != seq.len) {
+          seq.len = L;
+          if (seq.cur >= seq.len) seq.cur = 0;
+          ui.dirty = true; ui.valDirty = true; ui.infoDirty = true;
+        }
+      }
+    }
+    plWas = plNow;
+  }
+
   // Acid voice control — every pass, every screen (see updateAcidVoice()).
   updateAcidVoice();
 
@@ -7419,7 +7622,6 @@ void updateControl() {
         pDown[i]=now; pLong[i]=false; pNoteEdit[i]=false; pChord[i]=false;
         pStepEdit[i]=0; pHoldArmed[i]=false;
         pResSnap[i]=(int16_t)liveRes; pDcySnap[i]=(int16_t)liveDcy;
-        if (i == LAYER_PAD_C) p11Deferred = false;  // fresh press — stale defer state dies here
         pLastPotStep[i]=noteEditPotStep;
 
         // UNDO: pad 1 while 7+8 are held (ACID and DRIFT screens; the drum
@@ -7445,46 +7647,43 @@ void updateControl() {
             (i==PAD_PLAY_B && pState[PAD_PLAY_A])) {
           pChord[PAD_PLAY_A]=true; pChord[PAD_PLAY_B]=true;
         }
-        // SECOND-LAYER chord (pads 9+10, optionally +11) — arm on press,
-        // fire after LAYER_HOLD_MS. That short hold exists purely so pad
-        // 11 has time to land after 9/10 before the engine gets decided —
-        // without it, a DRIFT attempt (9+10+11) where 11 lands a beat
-        // late reads as plain DRUMS (9+10) instead.
+        // LAYER chord (pads 9+10 = DRUMS) — arm on press, fire after
+        // LAYER_HOLD_MS (see updateControl()).
         else if ((i==BM_SW_A && pState[BM_SW_B]) ||
                  (i==BM_SW_B && pState[BM_SW_A])) {
           pChord[BM_SW_A]=true; pChord[BM_SW_B]=true;
           layerArmed=true; layerArmMs=now;
           continue;  // skip all other pad actions
         }
-        // EASTER EGG: ACID WALKS chord (pads 11+12+13+14) — arm on the 4th
+        // SYNTH chord (pads 11+12 = ACID -> DRIFT -> KEYS) — arm on press,
+        // fire after LAYER_HOLD_MS (see updateControl()).
+        else if ((i==SYNTH_PAD_A && pState[SYNTH_PAD_B]) ||
+                 (i==SYNTH_PAD_B && pState[SYNTH_PAD_A])) {
+          pChord[SYNTH_PAD_A]=true; pChord[SYNTH_PAD_B]=true;
+          synthArmed=true; synthArmMs=now;
+          continue;  // skip all other pad actions
+        }
+        // EASTER EGG: ACID WALKS chord (pads 9+11+13+15) — arm on the 4th
         // pad press if the other three are already held, fire after 1s hold
         else if ((i==WALK_PAD_A || i==WALK_PAD_B || i==WALK_PAD_C || i==WALK_PAD_D) &&
                  pState[WALK_PAD_A] && pState[WALK_PAD_B] &&
                  pState[WALK_PAD_C] && pState[WALK_PAD_D]) {
           pChord[WALK_PAD_A]=true; pChord[WALK_PAD_B]=true;
           pChord[WALK_PAD_C]=true; pChord[WALK_PAD_D]=true;
+          // A slow 4-finger press can let the first pads reach the long-press
+          // (accent hold) or note-edit state before the chord forms: clear it.
+          { const uint8_t wp[4] = {WALK_PAD_A, WALK_PAD_B, WALK_PAD_C, WALK_PAD_D};
+            for (uint8_t k = 0; k < 4; k++) {
+              pHoldArmed[wp[k]] = false; pNoteEdit[wp[k]] = false; pStepEdit[wp[k]] = 0;
+            }
+            ui.dirty = true; ui.editDirty = true; }
           walksArmed=true; walksArmMs=now;
           continue;  // skip all other pad actions
         }
-        // Pad 11 pressed while 9 or 10 is held: a layer chord may be
-        // forming, so DEFER — no action on press. Resolution: if the
-        // chord fires with 11 down, the fire handler eats it (pChord);
-        // if the gesture aborts, the release chain replays the press in
-        // the contexts where losing it matters (DRIFT step toggle, FUNC
-        // select) and drops it elsewhere. Deliberately placed AFTER the
-        // walks detector: a walks gesture starting on pad 11 (with
-        // 12+13+14 already down) must still arm. Solo pad-11 presses
-        // never reach this branch — step editing keeps its snap.
-        else if (i == LAYER_PAD_C && (pState[BM_SW_A] || pState[BM_SW_B])) {
-          p11Deferred = true;
-          continue;
-        }
-        // PATTERN CHAINING chord (pads 12+13) — quick double-tap within
+        // PATTERN CHAINING chord (pads 13+14) — quick double-tap within
         // 200ms, same detection style as the FUNC chord, but arms rather
-        // than firing immediately: see CHAIN_HOLD_MS's declaration for why
-        // (it exists to let a real WALK attempt prove itself before this
-        // commits). The actual toggle happens in updateControl() once
-        // CHAIN_HOLD_MS elapses with pad 11 and pad 14 still not both down.
+        // than firing immediately. The toggle happens in updateControl()
+        // once CHAIN_HOLD_MS elapses.
         else if ((i==CHAIN_PAD_A && pState[CHAIN_PAD_B] && (now-pDown[CHAIN_PAD_B])<200) ||
                  (i==CHAIN_PAD_B && pState[CHAIN_PAD_A] && (now-pDown[CHAIN_PAD_A])<200)) {
           pChord[CHAIN_PAD_A]=true; pChord[CHAIN_PAD_B]=true;
@@ -7510,12 +7709,26 @@ void updateControl() {
           mixEditArmed=true; mixEditArmMs=now;
           continue;  // skip all other pad actions
         }
+#if BOARD_V6
+        // SETTINGS page (1+9), V6 board: pads 14 / 15 / 16 set SYNC
+        // OFF / IN / OUT, at once (also while playing). pChord eats the
+        // release so the step under the pad is not toggled. (MIX EDIT's
+        // 15+16 chord is blocked on this page — see !setEditMode above.)
+        else if (setEditMode && i >= 13) {
+          pChord[i] = true;
+          applySync((uint8_t)(i - 13));   // 13 -> OFF, 14 -> IN, 15 -> OUT
+          saveFilterSettings();            // EEPROM RAM copy; flash when stopped
+          ui.dirty=true; ui.barDirty=true; ui.infoDirty=true;
+        }
+#endif
         // (SYNTH SWING and CLASSIC/CLEAN used to be pads 15/16 here — they
         //  live on the MODE page now, FUNC page 1.)
         // FUNC chord (pads 7+8)
         else if ((i==PAD_FUNC_A && pState[PAD_FUNC_B] && (now-pDown[PAD_FUNC_B])<200) ||
                  (i==PAD_FUNC_B && pState[PAD_FUNC_A] && (now-pDown[PAD_FUNC_A])<200)) {
           pChord[PAD_FUNC_A]=true; pChord[PAD_FUNC_B]=true;
+          // 6.3: PLEN now keeps the bottom row for page select (like TEMPO),
+          // so only FX still needs the back step below.
           // Dec 2026: PLEN and FX use every pad, so you could not reach another
           // FUNC page from them. From those two, 7+8 now goes BACK TO FUNC PAGE
           // SELECT (FUNC stays on, no page picked); 7+8 again leaves FUNC.
@@ -7527,16 +7740,13 @@ void updateControl() {
           } else if (chainMode) {
             // Abort an in-progress chain build — discard whatever was tapped
             // in so far rather than leaving a half-built chain lying around.
-            // Also clears chainArmed: if the user had just re-tapped 12+13
+            // Also clears chainArmed: if the user had just re-tapped 13+14
             // (to exit/restart the build) and then hit this FUNC-abort
             // chord before that hold elapsed, leaving chainArmed ticking
             // would silently re-enter chain mode CHAIN_HOLD_MS later, right
             // out from under the abort they just did.
             chainMode=false; chainArmed=false; chainLen=0; chainPos=0; chainTickCount=0;
             ui.dirty=true; ui.fullDirty=true;
-          } else if (funcMode && funcSel == FUNC_PLEN) {
-            funcSel=FUNC_NONE;   // back to page select, FUNC stays on
-            ui.dirty=true; ui.funcDirty=true; ui.cellIdx=0; ui.valDirty=true; ui.infoDirty=true; ui.barDirty=true;
           } else if (funcMode) {
             funcMode=false; funcSel=FUNC_NONE;
             gSound = seq.sound;
@@ -7592,8 +7802,11 @@ void updateControl() {
           // so toggling on press turned its DRIFT step on every time you hit
           // 1+2 to start/stop. Deferred to release too (acid was already
           // immune because ch1 defers ALL step toggles to release).
+          // 6.3: pads 11-14 (SYNTH 11+12, CHAIN 13+14) are chord pads now
+          // too, so they also toggle on release.
           if (i != BM_SW_A && i != BM_SW_B && i != PAD_FUNC_A && i != PAD_FUNC_B &&
-              i != MIX_PAD_A && i != MIX_PAD_B && i != PAD_PLAY_A && i != PAD_PLAY_B) {
+              i != MIX_PAD_A && i != MIX_PAD_B && i != PAD_PLAY_A && i != PAD_PLAY_B &&
+              !(i >= SYNTH_PAD_A && i <= CHAIN_PAD_B)) {
             ch2Steps[i] = !ch2Steps[i];
             if (!ch2Steps[i]) ch2StepNote[i] = CH2_STEP_NONE;  // clear recorded pitch on OFF
             if (ch2EvolSel) ch2EvoResetCadence();   // hand-editing the grid resets EVOLVE
@@ -7636,12 +7849,7 @@ void updateControl() {
           } else if (i == PAD_PLAY_A || i == PAD_PLAY_B) {
             // deferred to release — chord handler handles both pads together
           } else if (i >= 8) {
-            if (funcSel == FUNC_PLEN) {
-              // Bottom-row pads 9-16 (indices 8-15) set length 9-16
-              seq.len = (i - 8) + 9;
-              if (seq.cur >= seq.len) seq.cur = 0;
-              ui.dirty=true; ui.valDirty=true; ui.infoDirty=true;
-            } else if (ch2EditMode && i == 15) {
+            if (ch2EditMode && i == 15) {
               // Pad 16 (REC) in DRIFT — deferred to release, which selects
               // the REC page / toggles recording / clears (see release
               // path). Nothing to do on press.
@@ -7649,9 +7857,11 @@ void updateControl() {
               doFuncSelect(i);
             }
           } else if (funcSel == FUNC_PLEN) {
-            // Top-row pads 1-8 (indices 0-7) also set length 1-8
+            // 6.3: top-row pads 1-8 = length presets (PLEN_MAP); the CUT
+            // pot gives any length 1-16. Bottom row = page select, so
+            // PLEN works like TEMPO (one 7+8 leaves FUNC).
             if (!((i==PAD_PLAY_A && pState[PAD_PLAY_B]) || (i==PAD_PLAY_B && pState[PAD_PLAY_A]))) {
-              seq.len = i + 1;
+              seq.len = PLEN_MAP[i]; gPlenPotReArm = true;
               if (seq.cur >= seq.len) seq.cur = 0;
               ui.dirty=true; ui.valDirty=true; ui.infoDirty=true;
             }
@@ -7684,7 +7894,7 @@ void updateControl() {
               // physical mix pot — ch2SynthMode only decides which one
               // pads 1+2 (and the rest of the pad/pot surface) currently
               // controls, not which one is audible. To layer both: start
-              // one, swap focus (9+10+11), press 1+2 again to start the
+              // one, swap focus (11+12), press 1+2 again to start the
               // other — it joins the mix (pot permitting) without touching
               // the first one's play state.
               if (!driftPlaying) {
@@ -7771,11 +7981,8 @@ void updateControl() {
           // chord pads.
           if (i == BM_SW_A || i == BM_SW_B || i == PAD_FUNC_A || i == PAD_FUNC_B ||
               i == MIX_PAD_A || i == MIX_PAD_B || i == PAD_PLAY_A || i == PAD_PLAY_B ||
-              (i == LAYER_PAD_C && p11Deferred)) {
-            // Chord pads: normal defer-to-release toggle. Pad 11: only if
-            // its press was DEFERRED (chord was forming) and no chord
-            // fired — replay the toggle it would have done on press.
-            p11Deferred = false;
+              (i >= SYNTH_PAD_A && i <= CHAIN_PAD_B)) {
+            // Chord pads: normal defer-to-release toggle.
             ch2Steps[i] = !ch2Steps[i];
             if (!ch2Steps[i]) ch2StepNote[i] = CH2_STEP_NONE;  // clear recorded pitch on OFF
             if (ch2EvolSel) ch2EvoResetCadence();   // hand-editing the grid resets EVOLVE
@@ -7792,13 +7999,7 @@ void updateControl() {
           pCycle[i]=0; pNoteEdit[i]=false; pLastPotStep[i]=255; pStepEdit[i]=0; pHoldArmed[i]=false;
         }
         else if (funcMode) {
-          if (i == LAYER_PAD_C && p11Deferred) {
-            // Deferred pad-11 press, chord aborted: replay the FUNC-row
-            // select it would have done on press (bottom-row index 10).
-            p11Deferred = false;
-            doFuncSelect(i);
-          }
-          else if (ch2EditMode && i == 15) {
+          if (ch2EditMode && i == 15) {
             // Pad 16 (REC) release, deferred from press. TOGGLE model:
             //   not on REC page  → short tap selects it
             //   on REC page      → short tap = start/stop recording
@@ -7820,7 +8021,7 @@ void updateControl() {
           else if (i == PAD_FUNC_A || i == PAD_FUNC_B ||
               i == PAD_PLAY_A || i == PAD_PLAY_B) {
             if (funcSel == FUNC_PLEN) {
-              seq.len = i + 1;
+              seq.len = PLEN_MAP[i]; gPlenPotReArm = true;
               if (seq.cur >= seq.len) seq.cur = 0;
               ui.dirty=true; ui.valDirty=true; ui.infoDirty=true;
             } else if (funcSel != FUNC_NONE || (ch2EditMode && ch2FuncSel <= 7)) {
@@ -7954,25 +8155,7 @@ void updateControl() {
     // handler claims pad 3 first and permanently blocks clear-all from ever
     // triggering.
     bool clearAllChordHeld = pState[2] && pState[3] && pState[4] && pState[5];
-    // p11Deferred check: a pad-11 press held as part of a forming layer
-    // chord must NOT fire its long-press (accent/glide toggle) at the LG
-    // threshold — the defer branch only suppressed the PRESS action, not
-    // this. Without it, holding 9+10+11 toggled accent on step 11 at
-    // ~500ms, before the 1s chord fired. pChord alone doesn't cover it:
-    // the defer sets p11Deferred, not pChord[11].
-    //
-    // p11Deferred ALONE isn't enough either, because it's only set when
-    // pad 11 goes down while 9 or 10 is ALREADY held. Land on 11 first —
-    // by even a few milliseconds, which is a coin toss with three fingers
-    // arriving together — and it stays false, so accent fired anyway. That
-    // was the intermittent "sometimes it accents before it switches".
-    // Testing the LIVE pad state as well makes the suppression independent
-    // of the order your fingers touch down, which is what the chord's own
-    // fire-time decision already is. Holding 11 genuinely alone still
-    // accents: this only suppresses while 9 or 10 is actually down.
-    bool layerChordForming = (i == LAYER_PAD_C) &&
-                             (p11Deferred || pState[BM_SW_A] || pState[BM_SW_B]);
-    if (!pChord[i] && !layerChordForming &&
+    if (!pChord[i] &&
         !funcMode && !fxAssignMode && !chainMode && !ch2EditMode && !clearAllChordHeld &&
         pState[i] && !pLong[i] && !pNoteEdit[i] && !pStepEdit[i] && (now-pDown[i])>LG &&
         noteEditPotStep == pLastPotStep[i]) {
@@ -7983,7 +8166,7 @@ void updateControl() {
     }
 
     // Note-edit via CUT pot (normal mode only)
-    if (!pChord[i] && !layerChordForming &&
+    if (!pChord[i] &&
         !funcMode && !fxAssignMode && !chainMode && !ch2EditMode &&
         pState[i] && (now-pDown[i])>200 && i<NUM_STEPS) {
       if (!pNoteEdit[i] && abs((int)noteEditPotStep - (int)pLastPotStep[i]) >= 2)
@@ -8340,14 +8523,18 @@ AudioOutput __not_in_flash_func(updateAudio)() {
   // NORMAL MODE: acid only, on the exact proven 8-bit path (byte-identical
   // to before DRIFT-in-sync existed). DRIFT plays on GP2, blended by the PCB
   // mix pot; nothing to do here.
-  if (!syncMode) {
+  // V6 board: sync has its own pin (GP8), so GP2 always carries
+  // DRIFT/KEYS/drums on core 1 and this is the ONLY path — the fold below
+  // must never run there (it would render those engines on two cores).
+  if (!(SYNC_SHARES_GP2 && syncMode)) {
 #if BENCH_AUDIO_HEADROOM
     benchAudioExit(__benchT0);
 #endif
     return MonoOutput::from8Bit((uint8_t)constrain(128 + dev, (int32_t)0, (int32_t)255));
   }
 
-  // SYNC MODE: GP2 is the clock line, so DRIFT *and* drums have no output pin.
+  // SYNC MODE, V5 BOARD ONLY: GP2 is the clock line, so DRIFT *and* drums
+  // have no output pin.
   // Fold both onto GP15 with acid so all three are audible. SAFE cross-core: in
   // sync mode bmStartAudio() is skipped, so bmFillDrumBufferTo() early-returns
   // on !bmAlarmStarted and calls NEITHER ch2RenderSample() NOR
@@ -8374,6 +8561,7 @@ AudioOutput __not_in_flash_func(updateAudio)() {
   static uint32_t syncDrumLimG = 65536;                        // core-0-only: drums limited on their own
   drums = bmBusLimit(drums, syncDrumLimG);                     //   (so a kick can't duck acid/DRIFT/KEYS)
   int32_t keys  = kyRenderSample();                            // KEYS (Keys.ino)
+  keys += sfxRenderSample();                                   // SFX (SFX.ino)
   int32_t sum = (dev << 8) + drift + drums + keys;             // 16-bit domain, centred 0
   sum = busSoftClip(sum);                                      // memoryless — no pumping
 #if BENCH_AUDIO_HEADROOM
@@ -8420,7 +8608,8 @@ void setup() {
   // screen to draw to. Nothing between here and where it used to sit
   // depended on TFT being uninitialized, so this is a pure reorder.
 
-  // ── BOOT MODE DETECT ────────────────────────────────────────────────
+#if !BOARD_V6
+  // ── BOOT MODE DETECT (V5 board only) ───────────────────────────────
   // Hold pad 14 (GP9) at power-on to bring up a SYNC MODE menu: press
   // pad 1 for SYNC IN, pad 2 for SYNC OUT. Direction is a firmware-only
   // choice, same jack, same physical SPDT switch position — hold pad 14
@@ -8479,8 +8668,8 @@ void setup() {
   }
 
   // NOTE: the pad-11-at-boot selection of channel 2 is GONE. DRIFT is
-  // enabled at runtime by the layer chord (hold 9+10+11 for 1s; see the
-  // layer-chord fire handler). ch2SynthMode always boots false, and DRIFT
+  // enabled at runtime by the SYNTH chord (hold 11+12; see
+  // fireSynthChord()). ch2SynthMode always boots false, and DRIFT
   // lives on GP2 (see the DRIFT OUTPUT comment near ch2SynthMode's
   // declaration) — same output drums use, additively summed there.
   // GP2/PWMAudio is started EAGERLY here (non-sync) rather than lazily on
@@ -8497,8 +8686,8 @@ void setup() {
     // high) — the common case for DIN-sync/trigger clock outputs. If your
     // sync source is open-drain or active-low instead, this needs to be
     // INPUT_PULLUP with the interrupt mode changed to FALLING below.
-    pinMode(SYNC_IN, INPUT_PULLDOWN);
-    attachInterrupt(digitalPinToInterrupt(SYNC_IN), syncPulseISR, RISING);
+    pinMode(SYNC_PIN, INPUT_PULLDOWN);
+    attachInterrupt(digitalPinToInterrupt(SYNC_PIN), syncPulseISR, RISING);
     // Do NOT call bmStartAudio() — GP2 stays as input for the whole
     // session. This now makes BOTH drums AND DRIFT unavailable on this
     // boot, not just drums — DRIFT lives on GP2 too, and a GPIO pin can't
@@ -8513,9 +8702,16 @@ void setup() {
     // transport runs (no advanceStep = no gate; the line idles low). Same
     // GP2-is-exclusively-sync constraint as SYNC IN: drums and DRIFT are
     // unavailable this session, and bmStartAudio() is never called.
-    pinMode(SYNC_IN, OUTPUT);
-    digitalWrite(SYNC_IN, LOW);
+    pinMode(SYNC_PIN, OUTPUT);
+    digitalWrite(SYNC_PIN, LOW);
   }
+#else
+  // V6 board: no boot menu. GP2 is always audio; the sync pin (GP8) is
+  // set up from the saved SYNC setting by applySync(), after the settings
+  // are loaded (see sessionLoad() below).
+  syncMode = false; syncOutMode = false;
+  bmStartAudio();
+#endif
 
   // ── ANIMATED SPLASH ─────────────────────────────────────────────────
   {
@@ -8778,7 +8974,11 @@ void setup() {
 
   bmInit();
   kyInit();   // KEYS sine table + parameters (Keys.ino)
+  sfxInit();  // SFX pitch table + parameters (SFX.ino) — uses KEYS' sine table at render time
   sessionLoad();   // drum + KEYS settings as they were at power-off (after both inits)
+#if BOARD_V6
+  applySync(gSyncSel);   // V6 board: sync pin from the saved SYNC setting (OFF/IN/OUT)
+#endif
   startMozzi(MOZZI_CONTROL_RATE);
   rp2040.fifo.push(1);  // signal core 1 that setup is complete
 
@@ -8892,7 +9092,7 @@ void loop1() {
   bool gotSwitch = false;
   uint32_t lastMsg = 0;
   while (rp2040.fifo.pop_nb(&fifoMsg)) {
-    if (fifoMsg == 2 || fifoMsg == 3 || fifoMsg == 4) { gotSwitch = true; lastMsg = fifoMsg; }
+    if (fifoMsg == 2 || fifoMsg == 3 || fifoMsg == 4 || fifoMsg == 5) { gotSwitch = true; lastMsg = fifoMsg; }
   }
   if (gotSwitch) {
     // Both draw targets below OWN their screen clear: bmDoDraw()->bmDrawMain()
@@ -8913,6 +9113,9 @@ void loop1() {
     } else if (lastMsg == 4) {
       kyFullDirty = true;
       kyDoDraw();            // KEYS screen (Keys.ino) clears the screen itself
+    } else if (lastMsg == 5) {
+      sfxFullDirty = true;
+      sfxDoDraw();           // SFX screen (SFX.ino) clears the screen itself
     } else {
       ui.fullDirty = false;  // consume the flag; drawMain() below does the work
       // A mode switch is always a screen change, so drawMain() MUST clear.
@@ -8932,6 +9135,10 @@ void loop1() {
   }
   if (kyMode) {
     kyDoDraw();
+    bmFillDrumBuffer();
+  }
+  if (sfxMode) {
+    sfxDoDraw();
     bmFillDrumBuffer();
   }
   sessionService();   // drum/KEYS settings → EEPROM RAM copy when they've settled
@@ -8986,9 +9193,15 @@ void loop1() {
     }
     else {
       if (wasRunning) { wasRunning = false; stoppedSinceMs = nowC; }
-      if (saveCommit && ((nowC - stoppedSinceMs) >= COMMIT_IDLE_MS || gSaveNowReq)
+      // Dec 2026: "stopped" is not "silent" any more — KEYS and SFX play with
+      // the transport stopped (a latched SFX drone, say). An automatic commit
+      // now also waits for the GP2 mix to be near-silent for ~250 ms. SAVE NOW
+      // (8+16) still goes at once, riding the freeze on a full GP2 buffer.
+      const bool gp2Quiet = bmGp2Quiet();
+      if (saveCommit && (((nowC - stoppedSinceMs) >= COMMIT_IDLE_MS && gp2Quiet) || gSaveNowReq)
           && !gLivePending && !liveForceSave) {
         saveCommit = false;
+        if (!gp2Quiet) bmFillDrumBufferMax();   // SAVE NOW over a live sound: full buffer first
         EEPROM.commit();
         gSlotPendingMask = 0;
         gCommitDone = true;      // repaint dots: orange -> yellow
@@ -9003,7 +9216,7 @@ void loop1() {
   if (gCommitDone) {
     gCommitDone = false;
     if (bmMode) bmDotsDirty = true;   // drum screen redraws via bmDoDraw()
-    else if (kyMode) { /* KEYS screen has no slot dots */ }
+    else if (kyMode || sfxMode) { /* KEYS / SFX screens have no slot dots */ }
     else if (!fxAssignMode && !chainMode && !ui.slotOverlay && !ui.slotProgressShow) {
       drawSlotDots();   // core 1 = the TFT core, safe here (same call drawSlotOverlay makes)
     }
@@ -9027,7 +9240,7 @@ void loop1() {
       }
     } else if (shown) {
       shown = 0;
-      if (bmMode) bmFullDirty = true; else if (kyMode) kyFullDirty = true; else ui.fullDirty = true;
+      if (bmMode) bmFullDirty = true; else if (kyMode) kyFullDirty = true; else if (sfxMode) sfxFullDirty = true; else ui.fullDirty = true;
     }
   }
   {  // CLEAR SLOTS warning (gClearPrompt, set on core 0) — countdown box
@@ -9050,7 +9263,7 @@ void loop1() {
       }
     } else if (shown) {
       shown = 0;
-      if (bmMode) bmFullDirty = true; else if (kyMode) kyFullDirty = true; else ui.fullDirty = true;
+      if (bmMode) bmFullDirty = true; else if (kyMode) kyFullDirty = true; else if (sfxMode) sfxFullDirty = true; else ui.fullDirty = true;
     }
   }
   {  // SAVE NOW message (gSaveMsg): SAVING... then SAVED for 0.8 s
@@ -9070,7 +9283,7 @@ void loop1() {
       if (m == 2 && millis() - savedMs >= 800) gSaveMsg = 0;
     } else if (shown && !m) {
       shown = 0;
-      if (bmMode) bmFullDirty = true; else if (kyMode) kyFullDirty = true; else ui.fullDirty = true;
+      if (bmMode) bmFullDirty = true; else if (kyMode) kyFullDirty = true; else if (sfxMode) sfxFullDirty = true; else ui.fullDirty = true;
     }
   }
   {  // SAVED dot, top-right on every screen. GREEN = everything is in flash, safe
@@ -9083,7 +9296,7 @@ void loop1() {
       tft.fillCircle(312, 5, 3, saved ? C_GRN : C_ORG);
     }
   }
-  if (bmMode || kyMode) return;
+  if (bmMode || kyMode || sfxMode) return;
 
   // Save progress bar — only redraws when pct changes (drawSaveProgress is self-throttled)
   if (ui.slotProgressShow) {

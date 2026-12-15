@@ -30,8 +30,8 @@
 //   16th-note arpeggio locked to the sequencer (free-runs at the current
 //   tempo while stopped). Each note is gated for half a step.
 //
-// GET THERE: pads 9+10+11 cycle the synth screens ACID -> DRIFT -> KEYS ->
-// ACID. Pads 9+10 from KEYS go to DRUMS (as from everywhere else).
+// GET THERE: hold pads 11+12 to cycle the synth screens ACID -> DRIFT ->
+// KEYS -> SFX -> ACID. Pads 9+10 from KEYS go to DRUMS (as from everywhere else).
 //
 // PADS
 //   1-8   KEYS — scale degrees I II III IV V VI VII I' of the current key.
@@ -42,13 +42,15 @@
 //         TRIAD / 7TH: one pad = one chord (one chord at a time; holding
 //         several, the newest sounds; release falls back to the one still
 //         held). NOTE: one pad = one note, 4-voice polyphonic.
-//   9,10   LOOP play/stop / BAR (looper) — like pad 11 they act on RELEASE
-//          and only when not part of the 9+10(+11) engine-switch chord
-//   11 VOICE  CLOSE / SMTH / WIDE — fires on RELEASE, and only if 9/10
-//             weren't part of it, so the switch chord never triggers it.
+//   9,10   LOOP play/stop / BAR (looper) — act on RELEASE, and only when
+//          not part of the 9+10 (DRUMS) chord
+//   11 VOICE  CLOSE / SMTH / WIDE — fires on RELEASE, and only if 12
+//             wasn't part of it, so the 11+12 switch chord never triggers it.
 //             SMTH = voice leading: each new chord picks the inversion
 //             nearest the last one, so changes glide instead of jumping.
-//   12 SOUND  PAD / STAB / ORGN / EPNO
+//   12 SOUND  PAD / STAB / ORGN / EPNO / MOOG — also on RELEASE (11+12 = SFX)
+//             MOOG = PAD's saws through a resonant filter that sweeps up and
+//             down on its own (one sweep every 2 bars, follows the tempo).
 //   13 MODE   TRIAD / 7TH / NOTE / ARP
 //   14 OCT    one button: steps down to -2, then back up to +2, and so on
 //   15 REC    looper (see above)
@@ -112,10 +114,18 @@ volatile uint8_t  kyFTrig   = 0;       // bumped on every chord/note trigger
 volatile uint16_t kyGainQ8  = 0;
 volatile uint16_t kyTrimQ8  = 256;     // per-sound loudness match
 volatile uint8_t  kySoundV  = 0;
+// MOOG (sound 4): resonant sweep. Core 0 publishes the sweep range (Q15
+// one-pole coefficients, tracking the chord) and the LFO step (2 bars per
+// up-and-down sweep, from the tempo). Core 1 runs the LFO.
+#define KY_NSND      5
+#define KY_MOOG_RES  560                 // ladder feedback, Q8 (~2.2 of 4)
+volatile int32_t  kyMoogLo  = 3000;
+volatile int32_t  kyMoogHi  = 20000;
+volatile uint32_t kyMoogLfoInc = 0;
 
 // UI / control state (core 0 owns; core 1 only reads for drawing)
 volatile bool kyMode     = false;
-uint8_t  kySound     = 0;      // 0 PAD 1 STAB 2 ORGN 3 EPNO
+uint8_t  kySound     = 0;      // 0 PAD 1 STAB 2 ORGN 3 EPNO 4 MOOG
 uint8_t  kyChordMode = 0;      // 0 TRIAD 1 7TH 2 NOTE 3 ARP
 int8_t   kyOct       = 0;      // -2..+2
 bool     kyLatch     = false;
@@ -125,7 +135,7 @@ uint8_t  kyAtk = 188, kyEnvLen = 128, kyLevel = 220;    // 0-255, pot-owned (ATT
 const uint8_t kyTone = 255;    // filter brightness — fixed fully open (was the CUT knob)
 float    kyTrackHz = 196.0f;   // highest note of the last chord/note — the filter follows it
 
-static const char* const KY_SND_NAMES[4]  = {"PAD","STAB","ORGN","EPNO"};
+static const char* const KY_SND_NAMES[KY_NSND] = {"PAD","STAB","ORGN","EPNO","MOOG"};
 static const char* const KY_MODE_NAMES[4] = {"TRIAD","7TH","NOTE","ARP"};
 static const char* const KY_COND_NAMES[4] = {"ALL","NOT4","1:2","4:4"};
 
@@ -182,6 +192,9 @@ static int      kyPotSnap[3];
 static bool     kyPotLive[3];
 static int      kyPotLast[3];
 static bool     kyP11Pending = false;     // pad 11 pressed alone — act on release
+static bool     kyP12Pending = false;     // pad 12 pressed alone — act on release
+static bool     kySynthArmed = false;     // pads 11+12 held: back to ACID after LAYER_HOLD_MS
+static uint32_t kySynthArmMs = 0;
 static int16_t  kyPrev[4]; static uint8_t kyPrevN = 0;   // last voiced chord (SMTH)
 
 // ─────────────────────────────────────────────────────────────────────
@@ -298,6 +311,19 @@ int32_t __not_in_flash_func(kyRenderSample)() {
   }
   if (a > 32767) a = 32767;
   sum >>= 2;                                   // 4 voices -> ±32767
+  if (snd == 4) {
+    // MOOG: the cutoff sweeps up and down (triangle, squared so it spends
+    // longer down low), and lp4 is fed back = the ladder's resonance.
+    static uint32_t mlfo = 0;
+    mlfo += kyMoogLfoInc;
+    const int32_t ph = (int32_t)(mlfo >> 16);
+    const int32_t tri = (ph < 32768) ? ph : (65535 - ph);
+    const int32_t t2 = (tri * tri) >> 15;
+    const int32_t lo = kyMoogLo, hi = kyMoogHi;
+    a = lo + (((hi - lo) * t2) >> 15);
+    sum = sum + (sum >> 1) - ((lp4 * KY_MOOG_RES) >> 8);   // +3.5 dB makeup, minus feedback
+    if (sum > 32767) sum = 32767; else if (sum < -32767) sum = -32767;
+  }
   lp1 += ((sum - lp1) * a) >> 15;
   lp2 += ((lp1 - lp2) * a) >> 15;
   lp3 += ((lp2 - lp3) * a) >> 15;
@@ -321,12 +347,13 @@ int32_t __not_in_flash_func(kyRenderSample)() {
 // CONTROL (core 0)
 // ─────────────────────────────────────────────────────────────────────
 struct KySoundDef { float atkMs, decTauMs, sus, relTauMs; uint8_t fenvAmt; float fenvTauMs, brtTauMs; };
-static const KySoundDef KY_SND[4] = {
+static const KySoundDef KY_SND[KY_NSND] = {
   //  atk   decay  sus   rel   fenv  fenvTau brtTau
   { 280.f,   0.f, 1.0f, 600.f,   0,    0.f,   0.f },   // PAD
   {   2.f, 140.f, 0.0f,  60.f, 220,  110.f,   0.f },   // STAB
   {   6.f,   0.f, 1.0f,  45.f,   0,    0.f,   0.f },   // ORGN
   {   2.f,1100.f, 0.0f, 250.f,   0,    0.f, 260.f },   // EPNO
+  {   8.f,   0.f, 1.0f, 300.f,   0,    0.f,   0.f },   // MOOG (two saws, resonant sweep)
 };
 
 static uint32_t kyKFromTau(float ms) {      // per-sample exponential factor (tau = 65536/k samples)
@@ -354,10 +381,15 @@ static void kyUpdateFilter() {
   if (fc > 8000.f) fc = 8000.f;
   kyFiltA   = kyCoefFor(fc);
   kyFiltTop = kyCoefFor(fminf(fc * 6.f, 8000.f));
+  // MOOG sweep: from the chord's top note up ~4 octaves, capped at 2.8 kHz
+  // (above that the resonant ladder would need more headroom than we have).
+  kyMoogLo = kyCoefFor(fminf(kyTrackHz * 0.9f, 2000.f));
+  int32_t hi = kyCoefFor(fminf(kyTrackHz * 16.f, 2800.f));
+  kyMoogHi = (hi > 21000) ? 21000 : hi;
 }
 
 void kyRecalc() {
-  const KySoundDef& d = KY_SND[kySound & 3];
+  const KySoundDef& d = KY_SND[kySound % KY_NSND];
   const float s = powf(2.f, ((float)kyEnvLen - 128.f) / 64.f);   // RELEASE: x0.25 .. x4
   // ATTACK knob: 1 ms .. 2048 ms, exponential over the whole travel
   float atkSamples = powf(2.f, (float)kyAtk / 255.f * 11.f) * (AUDIO_RATE / 1000.f);
@@ -388,14 +420,14 @@ void kyRecalc() {
   // measured colouring on a triad at full LEVEL ~ -30 dB (PAD/ORGN), EPNO
   // clean. Louder than this costs audible saturation: the 8-bit shared GP2
   // output fixes the ceiling, so extra loudness can only come from peaks.
-  static const uint16_t TRIM[4] = { 224, 253, 227, 271 };   // PAD STAB ORGN EPNO, measured
-  kyTrimQ8  = TRIM[kySound & 3];
-  kySoundV  = kySound & 3;
+  static const uint16_t TRIM[KY_NSND] = { 224, 253, 227, 271, 340 };   // PAD STAB ORGN EPNO MOOG
+  kyTrimQ8  = TRIM[kySound % KY_NSND];
+  kySoundV  = kySound % KY_NSND;
 }
 
 // The ATTACK knob value that gives this sound's own attack (log scale, as above)
 static uint8_t kyAtkDefault(uint8_t snd) {
-  float v = log2f(fmaxf(KY_SND[snd & 3].atkMs, 1.f)) / 11.f * 255.f;
+  float v = log2f(fmaxf(KY_SND[snd % KY_NSND].atkMs, 1.f)) / 11.f * 255.f;
   return (uint8_t)constrain((int)(v + 0.5f), 0, 255);
 }
 
@@ -884,6 +916,9 @@ arp:
 // blink, and tidying up when the transport stops.
 void kyService() {
   const uint32_t now = micros();
+  // MOOG sweep LFO: one up-and-down sweep per 2 bars at the current tempo
+  // (2^32 / (32 sixteenths x 245760/tempo samples) = tempo x 546).
+  kyMoogLfoInc = (uint32_t)seq.tempo * 546u;
   // (ARP gate-offs are scheduled events now — see kyArpFire)
   if (kyArpN && !seq.running && seq.interval && (now - kyArpLastUs) >= seq.interval) kyArpFire();
   static uint32_t blinkMs = 0;
@@ -953,7 +988,7 @@ void kySessionGet(uint8_t* b) {
   b[5] = kyAtk; b[6] = kyEnvLen; b[7] = kyLevel; b[8] = kyLoopCond;
 }
 void kySessionSet(const uint8_t* b) {
-  kySound = b[0] & 3; kyChordMode = b[1] & 3; kyOct = constrain((int8_t)b[2], -2, 2);
+  kySound = b[0] % KY_NSND; kyChordMode = b[1] & 3; kyOct = constrain((int8_t)b[2], -2, 2);
   kyVoicing = b[3] % 3; kyLatch = b[4] != 0;
   kyAtk = b[5]; kyEnvLen = b[6]; kyLevel = b[7]; kyLoopCond = b[8] & 3;
   kyRecalc(); kyRefreshLabels(true);
@@ -972,7 +1007,7 @@ void kyLoadPatch(uint8_t slot) {
 void kySlotApply(const KySlot& b) {
   kyLoopReleaseOwned();
   kyReleaseAll(); kyHeldN = 0;
-  kySound = b.sound & 3; kyChordMode = b.mode & 3; kyOct = constrain(b.oct, -2, 2);
+  kySound = b.sound % KY_NSND; kyChordMode = b.mode & 3; kyOct = constrain(b.oct, -2, 2);
   kyVoicing = b.voicing % 3; kyLatch = b.latch != 0;
   kyAtk = b.atk; kyEnvLen = b.rel; kyLevel = b.lvl; kyLoopCond = b.cond & 3;
   kyLoopClearData();
@@ -1041,23 +1076,26 @@ void kyEnter() {
     bool r = (digitalRead(PAD_PINS[i]) == LOW);
     kyPLast[i] = r; kyPAbsorb[i] = r; kyPDeb[i] = now;     // the entry chord's pads are absorbed
   }
-  kyHeldN = 0; kyLayerArmed = false;
+  kyHeldN = 0; kyLayerArmed = false; kySynthArmed = false;
   kyPotSnap[0] = analogRead(KY_PIN_CUT);
   kyPotSnap[1] = analogRead(KY_PIN_RES);          // NOT reversed (tested: CW = longer)
   kyPotSnap[2] = analogRead(KY_PIN_DCY);
   for (uint8_t L = 0; L < 3; L++) { kyPotLive[L] = false; kyPotLast[L] = kyPotSnap[L]; }
-  kyP11Pending = false; kyP9Pending = false; kyP10Pending = false; kyRecHoldFired = true;
+  kyP11Pending = false; kyP12Pending = false; kyP9Pending = false; kyP10Pending = false; kyRecHoldFired = true;
   kyRefreshLabels(true);
   kyFullDirty = true;
   rp2040.fifo.push_nb(4u);
 }
 
-static void kyExit(bool toDrums) {
+// to: 0 = ACID, 1 = DRUMS, 2 = SFX (6.3: 11+12 from KEYS goes on to SFX)
+static void kyExitTo(uint8_t to) {
   // Live-held sound stops with the screen; latched or LOOP-owned sound
   // carries on (the loop keeps playing on every screen).
   if (!kyLatch && kyLoopHeldPad < 0 && !kyLoopNoteMask) kyReleaseAll();
-  kyHeldN = 0; kyLayerArmed = false;
+  kyHeldN = 0; kyLayerArmed = false; kySynthArmed = false;
   kyMode = false;
+  if (to == 2) { sfxEnter(); return; }       // SFX absorbs the held pads itself; pushes redraw (5)
+  const bool toDrums = (to == 1);
   kyHandPadsToAcid();
   if (toDrums) doModeSwitch();               // pushes its own redraw (2)
   else {
@@ -1065,6 +1103,7 @@ static void kyExit(bool toDrums) {
     rp2040.fifo.push_nb(3u);                 // back to the acid screen
   }
 }
+static void kyExit(bool toDrums) { kyExitTo(toDrums ? 1 : 0); }
 
 void kyUpdateControl() {
   const uint32_t now = millis();
@@ -1098,20 +1137,16 @@ void kyUpdateControl() {
       kyPAbsorb[i] = false;
       if (i < 8) { kyKeyDown(i); continue; }
       switch (i) {
-        case 8: case 9:                        // pads 9/10: LEN/BAR on release, or engine-switch chord
-          kyP11Pending = false;                // pad 11 is chord fuel now
-          if (i == 8) { kyP10Pending = false; kyP9Pending  = !(kyPLast[9] || kyPLast[10]); }
-          else        { kyP9Pending  = false; kyP10Pending = !(kyPLast[8] || kyPLast[10]); }
+        case 8: case 9:                        // pads 9/10: LOOP/BAR on release, or 9+10 = DRUMS
+          if (i == 8) { kyP10Pending = false; kyP9Pending  = !kyPLast[9]; }
+          else        { kyP9Pending  = false; kyP10Pending = !kyPLast[8]; }
           if (kyPLast[8] && kyPLast[9] && !kyLayerArmed) { kyLayerArmed = true; kyLayerArmMs = now; }
           break;
-        case 10:                               // pad 11: VOICE, decided on release
-          kyP9Pending = false; kyP10Pending = false;
-          kyP11Pending = !(kyPLast[8] || kyPLast[9]);
+        case 10: case 11:                      // pads 11/12: VOICE/SOUND on release, or 11+12 = ACID
+          if (i == 10) { kyP12Pending = false; kyP11Pending = !kyPLast[11]; }
+          else         { kyP11Pending = false; kyP12Pending = !kyPLast[10]; }
+          if (kyPLast[10] && kyPLast[11] && !kySynthArmed) { kySynthArmed = true; kySynthArmMs = now; }
           break;
-        case 11: kySound = (kySound + 1) & 3;
-                 kyAtk = kyAtkDefault(kySound);                    // each sound's own attack...
-                 kyPotLive[0] = false; kyPotSnap[0] = analogRead(KY_PIN_CUT);   // ...until CUT is moved
-                 kyRecalc(); kyFuncDirty = true; kyBarsDirty = true; break;
         case 12: kyChordMode = (kyChordMode + 1) % 4; kyReleaseAll(); kyHeldN = 0;
                  kyRefreshLabels(true); kyFuncDirty = true; break;
         case 13:                               // pad 14: OCT, down to -2 then up to +2
@@ -1124,8 +1159,17 @@ void kyUpdateControl() {
       }
     } else {                                   // ── release
       if (i == 10) {
-        if (kyP11Pending && !kyLayerArmed) { kyVoicing = (kyVoicing + 1) % 3; kyPrevN = 0; kyFuncDirty = true; }
+        if (kyP11Pending && !kySynthArmed) { kyVoicing = (kyVoicing + 1) % 3; kyPrevN = 0; kyFuncDirty = true; }
         kyP11Pending = false;
+      }
+      if (i == 11) {                           // pad 12: SOUND
+        if (kyP12Pending && !kySynthArmed) {
+          kySound = (kySound + 1) % KY_NSND;
+          kyAtk = kyAtkDefault(kySound);                                   // each sound's own attack...
+          kyPotLive[0] = false; kyPotSnap[0] = analogRead(KY_PIN_CUT);     // ...until CUT is moved
+          kyRecalc(); kyFuncDirty = true; kyBarsDirty = true;
+        }
+        kyP12Pending = false;
       }
       if (i == 8) {                            // pad 9: LOOP play/stop
         if (kyP9Pending && !kyLayerArmed) kyLoopPlayStop();
@@ -1143,12 +1187,20 @@ void kyUpdateControl() {
   // REC held -> clear the loop
   if (kyPLast[14] && !kyRecHoldFired && (now - kyRecDownMs) >= 700) { kyRecHoldFired = true; kyLoopClear(); }
 
-  // Engine switch: 9+10 held LAYER_HOLD_MS -> +11 = ACID, else DRUMS
+  // Engine switch: 9+10 held LAYER_HOLD_MS -> DRUMS; 11+12 -> SFX
   if (kyLayerArmed) {
     if (!(kyPLast[8] && kyPLast[9])) kyLayerArmed = false;
     else if ((now - kyLayerArmMs) >= LAYER_HOLD_MS) {
-      bool to11 = (digitalRead(PAD_PINS[10]) == LOW);
-      kyExit(!to11);
+      kyLayerArmed = false; kySynthArmed = false;
+      kyExit(true);
+      return;
+    }
+  }
+  if (kySynthArmed) {
+    if (!(kyPLast[10] && kyPLast[11])) kySynthArmed = false;
+    else if ((now - kySynthArmMs) >= LAYER_HOLD_MS) {
+      kySynthArmed = false; kyLayerArmed = false;
+      kyExitTo(2);                           // KEYS -> SFX
       return;
     }
   }
@@ -1266,7 +1318,7 @@ static void kyDrawFuncRow() {
   kyDrawLoopTile();
   kyDrawFn(1, "BAR", KY_COND_NAMES[kyLoopCond & 3], false);
   kyDrawFn(2, "VOIC", KY_VOICE_NAMES[kyVoicing % 3], false);
-  kyDrawFn(3, "SND", KY_SND_NAMES[kySound & 3], false);
+  kyDrawFn(3, "SND", KY_SND_NAMES[kySound % KY_NSND], false);
   kyDrawFn(4, "MODE", KY_MODE_NAMES[kyChordMode & 3], false);
   char o[6]; snprintf(o, sizeof o, "%+d%c", (int)kyOct, (kyOctDir < 0) ? 'v' : '^');
   kyDrawFn(5, "OCT", o, false);
@@ -1307,7 +1359,7 @@ static void kyDrawHeader() {
   tft.setCursor(6, 8); tft.print("KEYS");
   tft.setTextSize(1); tft.setTextColor(C_WHT);
   tft.fillRect(70, 8, 48, 20, C_BG);
-  tft.setCursor(70, 8);  tft.print(KY_SND_NAMES[kySound & 3]);
+  tft.setCursor(70, 8);  tft.print(KY_SND_NAMES[kySound % KY_NSND]);
   tft.setCursor(70, 20); tft.print(KY_MODE_NAMES[kyChordMode & 3]);
   tft.fillRect(120, 8, 64, 20, C_BG);
   tft.setCursor(120, 8); tft.print("OCT "); tft.print((int)kyOct);
@@ -1326,7 +1378,7 @@ void kyDoDraw() {
     kyDrawFuncRow();
     kyDrawBars(true);
     tft.setTextSize(1); tft.setTextColor(C_DGR);
-    tft.setCursor(6, 226); tft.print("hold 9+10+11: ACID   hold 9+10: DRUMS");
+    tft.setCursor(6, 226); tft.print("hold 11+12: SFX   hold 9+10: DRUMS");
     kyDrawPos(true);
     kyKeysDirty = 0; kyFuncDirty = false; kyBarsDirty = false; kyLoopDirty = false; kyPosDirty = false;
     bmFillDrumBuffer();
