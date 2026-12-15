@@ -4,15 +4,18 @@
 // The 16 engines (SND1 + SND2), each with a per-engine AMOUNT, a level
 // match across engines (CH2_LVL_Q8), echo and reverb. Renders on GP2 /
 // core 1 inside BeatMachine2.ino's bmFillDrumBufferTo(), summed with the
-// drums and KEYS; the PCB's mix pot blends that with acid on GP15.
+// drums and KEYS. That GP2 group meets acid (GP15) at the PCB's mix node;
+// the level pot sets the GP2 group's level, MIX EDIT sets each engine's.
 //
 // CORE OWNERSHIP — the one rule that matters here.
 // The echo and reverb state inside ch2RenderSample() is function-local
 // statics. They are safe only because exactly ONE core ever calls this
-// function in a session — true by construction again: this function is
-// called from exactly one call site (bmFillDrumBufferTo(), core 1), for
-// the entire session, every session. No handoff, no shared-state window,
-// nothing to synchronise.
+// function in a session:
+//  - normally (and always on the V6 board): bmFillDrumBufferTo(), core 1;
+//  - V5 board in SYNC mode only: updateAudio(), core 0 — GP2 is the sync
+//    line then, so GP2 audio is never started and core 1 never calls it.
+// The choice is made once per boot, so there is no handoff and nothing to
+// synchronise.
 // Note the indices are all masked (& (CH2_ECHO_LEN - 1) and friends), so
 // even if that ever changed again, the worst case would be a click from
 // stale/mixed state, not an out-of-range write.
@@ -162,8 +165,8 @@ int32_t __not_in_flash_func(ch2RenderSample)(){
       // Second synth voice — 8 selectable engines (ch2Sound), all built on
       // the same single phase-accumulator + decay-envelope skeleton so
       // adding an engine never costs more than a table lookup or two.
-      // Mutually exclusive with drums (both need GP2), so this branch
-      // replaces the drum mix entirely rather than adding to it.
+      // Summed with drums and KEYS on GP2 by the caller (they share the
+      // output; nothing here displaces the drums).
       if(ch2Env){
         int16_t s16 = 0;
         switch(ch2Sound){

@@ -360,10 +360,6 @@ byte     bmTapIdx = 0;
 bool     bmPState[16]={}, bmPLast[16]={}, bmPChord[16]={}, bmPLong[16]={};
 uint32_t bmPDeb[16]={}, bmPDown[16]={};
 bool     bmP16Deferred = false;  // pad 16 pressed: pattern 16 selects on release (8+16 = SAVE NOW)
-bool     bmP11Deferred = false;  // pad 11 (index 10) pressed while 9/10 held —
-                                  // beat-select deferred to release; see the
-                                  // pad-scan press/release handlers below and
-                                  // fireLayerChord() in the main sketch.
 // Last pad-16 hold tier shown on the live legend (see bmP16Tier()) — 255
 // means "not currently held", forcing a repaint the moment it is. Lets
 // bmUpdateControl() only mark the label strip dirty when the tier that
@@ -794,7 +790,7 @@ void bmLoadCustom(){}
 //  * sync mode (everything on GP15, core 0): events fire when micros()
 //    reaches T — same latency as acid there.
 // Producer is always core 0 -> lock-free single-producer/single-consumer.
-enum : uint8_t { AEV_DRUM = 1, AEV_CH2 = 2, AEV_KY = 3 };
+enum : uint8_t { AEV_DRUM = 1, AEV_CH2 = 2, AEV_KY = 3, AEV_SFX = 4 };
 struct AudEv { uint32_t t; uint32_t a; uint16_t b; uint8_t type; uint8_t c; };
 #define AQ_LEN       128                   // power of 2
 #define AQ_PEND      48                    // consumer-side scheduled events
@@ -822,6 +818,7 @@ void aqPush(uint8_t type, uint32_t t, uint8_t c, uint16_t b, uint32_t a) {
 
 void ch2ApplyStaged(uint8_t slot);                  // main sketch (DRIFT note)
 void kyApplyEv(uint8_t c, uint16_t b, uint32_t a);  // Keys.ino (KEYS voice)
+void sfxApplyEv(uint8_t c, uint16_t b, uint32_t a); // SFX.ino (drum grid for SYNC)
 static void __not_in_flash_func(bmApplyHit)(byte s, uint16_t b, uint32_t a);
 
 static void __not_in_flash_func(aqApply)(const AudEv& e) {
@@ -829,6 +826,7 @@ static void __not_in_flash_func(aqApply)(const AudEv& e) {
     case AEV_DRUM: bmApplyHit(e.c, e.b, e.a); break;
     case AEV_CH2:  ch2ApplyStaged(e.c);           break;
     case AEV_KY:   kyApplyEv(e.c, e.b, e.a);      break;
+    case AEV_SFX:  sfxApplyEv(e.c, e.b, e.a);     break;
     default: break;
   }
 }
@@ -1208,7 +1206,6 @@ void bmDoReset(){
   bmDrumEditPad=0;
   for(byte i=0;i<NUM_DRUMS;i++) bmFired[i]=false;
   for(byte i=0;i<16;i++){bmPState[i]=false;bmPLast[i]=false;bmPChord[i]=false;bmPLong[i]=false;}
-  bmP11Deferred = false;
   bmApplyParams();
   bmDStripDirty=true; bmFullDirty=true;
 }
@@ -1240,16 +1237,20 @@ void bmUpdateControl(){
     }
   }
   // ── Drum clock — always runs regardless of mode ───────────────────
-  // The layer chord (pads 9+10, +11 for DRIFT) arms here or in the acid
+  // The layer chord (pads 9+10 = DRUMS / back) arms here or in the acid
   // file's own pad scan and FIRES exclusively in the main sketch's
-  // updateControl() after LAYER_HOLD_MS — one fire handler, one decision
-  // point (engine chosen at fire time by pad 11), no duplicated state
-  // machines. This file only ARMS it from drum mode's own pad scan and
+  // updateControl() after LAYER_HOLD_MS — one fire handler, no duplicated
+  // state machines. 6.3: 11+12 held also leaves drums (drumSynthArmed,
+  // same hold); a short tap on 11 or 12 still selects its pattern.
+  // This file only ARMS it from drum mode's own pad scan and
   // keeps this disarm-on-release safety net in case this updateControl
   // runs first in a scan cycle. layerArmed/layerArmMs are acid-file
   // globals, visible here because the .ino files are one translation unit.
   if(layerArmed&&(digitalRead(PAD_PINS[8])!=LOW||digitalRead(PAD_PINS[9])!=LOW)){
     layerArmed=false;
+  }
+  if(drumSynthArmed&&(digitalRead(PAD_PINS[10])!=LOW||digitalRead(PAD_PINS[11])!=LOW)){
+    drumSynthArmed=false;
   }
   // Drum triggers now come from acid advanceStep() via bmTriggerStep()
   // No independent clock needed — zero drift guaranteed
@@ -1399,10 +1400,6 @@ void bmUpdateControl(){
       bmPDeb[i]=now; bmPLast[i]=r;
       if(r){
         bmPDown[i]=now; bmPState[i]=true; bmPLong[i]=false;
-        if (i == 10) bmP11Deferred = false;  // fresh press — stale defer state dies here
-                                              // (pad 11 — the DRIFT selector, LAYER_PAD_C
-                                              // in the acid file; literal here to avoid
-                                              // depending on cross-file #define ordering)
 
         // UNDO: pad 1 while 7+8 are held (main sketch, undoSwapDo). bmPChord
         // eats pad 1's release, so it does not also select pattern 1.
@@ -1462,31 +1459,22 @@ void bmUpdateControl(){
             }
           }
         } else {
-          // Layer chord (pads 9+10, optionally +11) — arm on press, fire
-          // after LAYER_HOLD_MS in the acid-side unified handler. From
-          // drum mode: 9+10 exits to acid; 9+10+11 is a deliberate no-op
-          // (see fireLayerChord()'s bmMode check) — too easy to land pad
-          // 11 by accident on an imprecise 3-pad press and get bounced
-          // into DRIFT instead of just leaving drums.
+          // Layer chord (pads 9+10) — arm on press, fire after
+          // LAYER_HOLD_MS in the main sketch's updateControl(): back to the
+          // acid screen.
           if((i==8 && bmPState[9]) || (i==9 && bmPState[8])){
             bmPChord[8]=true; bmPChord[9]=true;
             layerArmed=true; layerArmMs=millis();
             continue;
           }
-          // Pad 11 pressed while 9 or 10 is already held: a layer chord
-          // may be forming, so DEFER — same idiom as pads 9/10 themselves
-          // (which always defer; see the "always defer to release" note
-          // below), applied to pad 11 too. Without this, pad 11's own
-          // immediate beat-select fired the instant it landed — regardless
-          // of whether 9/10 were mid-chord — which is exactly the "PACIFIC
-          // ST turns on for free" symptom this is fixing. Resolution: if
-          // the chord fires with 11 down, fireLayerChord() eats it
-          // (bmPChord[10]); if it aborts, the release handler
-          // replays the deferred select. Solo pad-11 presses (9/10 not
-          // involved) never reach this branch — normal beat-select keeps
-          // its immediate-feedback snap.
-          else if (i == 10 && (bmPState[8] || bmPState[9])) {
-            bmP11Deferred = true;
+          // SYNTH chord (pads 11+12) — 6.3: back to the synth screen, so
+          // the same chord that cycles the synths also leaves drums. Arm on
+          // press, fire after LAYER_HOLD_MS in the main sketch's
+          // updateControl(). Pads 11/12 now select their pattern on RELEASE
+          // (short tap), like pads 9/10, so the chord can form first.
+          else if((i==10 && bmPState[11]) || (i==11 && bmPState[10])){
+            bmPChord[10]=true; bmPChord[11]=true;
+            drumSynthArmed=true; drumSynthArmMs=millis();
             continue;
           }
           // SAVE NOW chord (pads 8+16, main sketch updateControl): neither
@@ -1505,14 +1493,15 @@ void bmUpdateControl(){
             // Pads 1-8: select drum, immediately show its values in the bar strip
             bmDrumEditPad=i;
             bmBarsDirty=true; bmVsDirty=true; bmDStripDirty=true; bmPadsDirty=true;
-          } else if(i>=NUM_DRUMS && i<NUM_BEATS && i!=8 && i!=9){
+          } else if(i>=NUM_DRUMS && i<NUM_BEATS && i!=8 && i!=9 && i!=10 && i!=11){
             // Pads 9-16 (not drum edit pads 1-8): select beat pattern
             if(!bmFuncMode){
               bmStoredBeat=i; bmApplyBeat();
               bmPadsDirty=true; bmInfoDirty=true; bmGridDirty=true;
             }
           }
-          // Pads 8+9: always defer to release — may be start of mode switch gesture
+          // Pads 9-12: always defer to release — may be the start of the
+          // 9+10 (DRUMS) or 11+12 (back to synth) gesture
         }
       } else {
         // Release
@@ -1570,32 +1559,18 @@ void bmUpdateControl(){
         }
         // Pads 8+9 released without chord — short tap = select pattern
         // Suppressed during pattern edit — see the step-toggle block below.
-        if((i==8||i==9) && !bmPChord[i] && !bmPatternEditMode){
+        if((i==8||i==9||i==10||i==11) && !bmPChord[i] && !bmPatternEditMode){
           uint32_t holdMs=now-bmPDown[i];
           if(holdMs<500 && i<NUM_BEATS && !bmFuncMode){
             bmStoredBeat=i; bmApplyBeat();
             bmPadsDirty=true; bmInfoDirty=true; bmGridDirty=true;
           }
         }
-        // Pad 11 released, its press having been DEFERRED (a layer chord
-        // was forming when it landed — see the press handler above): if
-        // the chord actually fired with pad 11 down, fireLayerChord()
-        // already consumed it via bmPChord[10] and this is a no-op. If
-        // the chord never fired (9/10 released early, or the 500ms hold
-        // never elapsed before 11 came back up), replay the beat-select
-        // pad 11's press would have done, so a genuine tap through a
-        // near-miss chord attempt still works.
+        // Pad 16 released: select pattern 16 (deferred — 8+16 may be forming)
         if(i==15 && bmP16Deferred && !bmPChord[i] && !bmPatternEditMode){
           bmP16Deferred = false;
           if(!bmFuncMode){
             bmStoredBeat=15; bmApplyBeat();
-            bmPadsDirty=true; bmInfoDirty=true; bmGridDirty=true;
-          }
-        }
-        if(i==10 && bmP11Deferred && !bmPChord[i] && !bmPatternEditMode){
-          bmP11Deferred = false;
-          if(!bmFuncMode){
-            bmStoredBeat=10; bmApplyBeat();
             bmPadsDirty=true; bmInfoDirty=true; bmGridDirty=true;
           }
         }
@@ -2340,7 +2315,7 @@ void bmDrawInfoBody(){
   tft.setTextSize(1);
   int fx=180;  // flags start x
   if(bmLastLoadedSlot>=0){tft.setTextColor(C_CYN);tft.setCursor(fx,ty+4);tft.print("S");tft.print(bmLastLoadedSlot+1);}
-  // Sync-in mode indicator — boot-time selection, GP2 is a clock input
+  // Sync indicator — V5 board: boot-time choice (GP2). V6 board: SETTINGS page (GP8).
   if(syncMode){tft.setTextColor(C_CYN);tft.setCursor(290,ty+4);tft.print("SYNC");}
 }
 
@@ -2600,6 +2575,12 @@ static int16_t  bmLevelVal[1024];        // a sample value that PWMAudio maps EX
 static int32_t  bmNsE1 = 0, bmNsE2 = 0;  // shaper error memory (Q8 levels)
 static uint32_t bmNsRng = 0x9E3779B9u;
 static uint16_t bmSilentRun = 0;         // rendered samples of exact digital silence
+// Samples in a row with the whole GP2 mix near silence (|x| < 64, i.e. below
+// -54 dBFS). The flash commit waits for this when the transport is stopped:
+// KEYS and SFX can sound while stopped, and a commit freezes both cores for
+// ~50 ms — longer than the normal GP2 buffer — which squeaked the speaker.
+static uint16_t bmQuietRun = 0;
+bool bmGp2Quiet() { return bmQuietRun >= 4096; }   // ~250 ms of near-silence
 
 // PWMAudio::write() maps val -> level = ((val + 0x8000) * S) >> 16 with
 // S = clk_sys / carrier (truncated). ceil(n * 65536 / S) - 32768 lands on
@@ -2672,6 +2653,9 @@ static void bmFillDrumBufferTo(uint32_t targetQueued){
     // KEYS (Keys.ino) — third synth, live-played. Same bus, ahead of the
     // limiter. Returns 0 at the cost of a few branches when nothing sounds.
     mix += kyRenderSample();
+    // SFX (SFX.ino) — fourth synth, live-played. Same bus, ahead of the
+    // soft clip. Returns 0 cheaply when nothing sounds and echo is off.
+    mix += sfxRenderSample();
 
     // Final stage: memoryless soft clip (busSoftClip, main sketch) — catches
     // coincident peaks without pumping, and can't exceed int16.
@@ -2680,6 +2664,7 @@ static void bmFillDrumBufferTo(uint32_t targetQueued){
     // Full 16-bit scale — compensates for higher GP2 resistor (22K).
     // Written BM_OS times through the noise-shaped 8-bit writer (see BM_OS).
     if (mix == 0) { if (bmSilentRun < 2048) bmSilentRun++; } else bmSilentRun = 0;
+    if (mix > -64 && mix < 64) { if (bmQuietRun < 8192) bmQuietRun++; } else bmQuietRun = 0;
     for (uint8_t k = 0; k < BM_OS; k++) bmWriteShaped(mix);
 #if BENCH_AUDIO_HEADROOM
     __burstSamples++;
@@ -2761,7 +2746,6 @@ void bmClearPadState(){
     bmPState[i]=false; bmPLast[i]=false;
     bmPChord[i]=false; bmPLong[i]=false;
   }
-  bmP11Deferred = false;
 }
 // ── bmInit: called once from the main sketch setup() ───────────────────
 void bmInit(){

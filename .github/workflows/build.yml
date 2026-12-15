@@ -1,7 +1,8 @@
 name: Build firmware
 
 # What this workflow does:
-# - On every push, it compiles each sketch folder in src/ to a .uf2 file.
+# - On every push, it compiles each sketch folder in src/ to two .uf2 files:
+#   one for the V6 board and one for the V5 board.
 #   If a sketch does not compile, the workflow fails and publishes nothing.
 # - On a push to main: if the number in the VERSION file has no release yet,
 #   it publishes release v<VERSION> with the .uf2 files and the notes for that
@@ -56,17 +57,24 @@ jobs:
           [ -s notes.md ] || echo "Version $ver." > notes.md
           echo "Version $ver, publish: $publish"
 
-      - name: Compile each sketch in src/
+      - name: Compile each sketch in src/, once for each board
         run: |
           mkdir -p out
           tag=$([ "$PUBLISH" = yes ] && echo "v$VER" || echo "test-${GITHUB_SHA::7}")
           for dir in src/*/; do
             name=$(basename "$dir")
             [ -f "$dir/$name.ino" ] || continue
-            echo "::group::$name"
-            arduino-cli compile --fqbn "$FQBN" --output-dir "build/$name" "$dir"
-            cp "build/$name/$name.ino.uf2" "out/$name-$tag.uf2"
-            echo "::endgroup::"
+            # BOARD_V6=1: V6 board (sync jack on GP8, TFT reset on RUN).
+            # BOARD_V6=0: V5 board (sync shares GP2, TFT reset on GP8).
+            for board in V6:1 V5:0; do
+              b=${board%%:*}; flag=${board##*:}
+              echo "::group::$name, $b board"
+              arduino-cli compile --fqbn "$FQBN" \
+                --build-property "compiler.cpp.extra_flags=-DBOARD_V6=$flag" \
+                --output-dir "build/$name-$b" "$dir"
+              cp "build/$name-$b/$name.ino.uf2" "out/AcidDrip-$tag-$b-board.uf2"
+              echo "::endgroup::"
+            done
           done
           ls -l out
           [ -n "$(ls out)" ] || { echo "No sketch was built."; exit 1; }
