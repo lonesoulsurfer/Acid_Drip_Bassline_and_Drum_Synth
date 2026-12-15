@@ -62,7 +62,9 @@
 //                 that sound's own attack; the knob picks up again when moved.
 //   RES = RELEASE x0.25 .. x4 of the sound's own release (and decay, which
 //                 is the note length on STAB / EPNO).
-//   DCY = LEVEL
+//   DCY = ECHO    0 = off, then more echo: a dotted-8th (3/16) echo in time
+//                 with the tempo. More = louder repeats AND a longer tail.
+//                 (The KEYS volume is on the MIX page now: pads 15+16, pad 4.)
 //   The low-pass is fixed fully open (TONE used to be a knob: it sounded
 //   best fully up, and OCT covers the "darker/brighter" job).
 //   Pins are read directly (KY_PIN_*), NOT via POT_RES/POT_DECAY: this file
@@ -131,7 +133,16 @@ int8_t   kyOct       = 0;      // -2..+2
 bool     kyLatch     = false;
 int8_t   kyOctDir    = -1;     // OCT button walks down first, then up
 uint8_t  kyVoicing   = 1;      // 0 CLOSE 1 SMTH 2 WIDE
-uint8_t  kyAtk = 188, kyEnvLen = 128, kyLevel = 220;    // 0-255, pot-owned (ATTACK, RELEASE, LEVEL)
+uint8_t  kyAtk = 188, kyEnvLen = 128, kyEcho = 0;      // 0-255, pot-owned (ATTACK, RELEASE, ECHO)
+#define  KY_LEVEL_FIXED 220   // the old LEVEL default; the KEYS volume itself is on the MIX page
+// KEYS ECHO (6.4): own delay line, 1 s at 16384 Hz (32 KB). Core 0 publishes
+// the delay (tempo), feedback and wet level; core 1 runs the line.
+#define  KY_ECHO_LEN 16384    // power of two
+static int16_t kyEchoBuf[KY_ECHO_LEN] __attribute__((aligned(4)));
+volatile uint16_t kyEchoDelay = 0;     // samples, 0 = off
+volatile uint16_t kyEchoFb    = 0;     // Q8
+volatile uint16_t kyEchoWet   = 0;     // Q8
+volatile uint8_t  kyEchoFlushSeq = 0;  // bumped when the echo turns on: start from a clean line
 const uint8_t kyTone = 255;    // filter brightness — fixed fully open (was the CUT knob)
 float    kyTrackHz = 196.0f;   // highest note of the last chord/note — the filter follows it
 
@@ -224,6 +235,7 @@ static inline int32_t __not_in_flash_func(kyBlep)(uint32_t ph, uint32_t inc) {
   return 0;
 }
 
+static int32_t kyEchoTail(int32_t out);   // below: ECHO + soft knee
 int32_t __not_in_flash_func(kyRenderSample)() {
   static uint8_t  fSeen = 0;
   static uint32_t fenv  = 0;
@@ -296,7 +308,11 @@ int32_t __not_in_flash_func(kyRenderSample)() {
     sum += (s * (int32_t)(V.env >> 16)) >> 15;
   }
 
-  if (!any) { lp1 = lp2 = lp3 = lp4 = 0; return 0; }
+  if (!any) {
+    lp1 = lp2 = lp3 = lp4 = 0;
+    if (!kyEchoDelay) return 0;                 // echo on: keep the tail running
+    return kyEchoTail(0);
+  }
 
   // Shared 24 dB low-pass (four one-poles), Q15 coefficient, plus a shared
   // filter envelope retriggered by every chord/note (STAB uses it).
@@ -329,6 +345,31 @@ int32_t __not_in_flash_func(kyRenderSample)() {
   lp3 += ((lp2 - lp3) * a) >> 15;
   lp4 += ((lp3 - lp4) * a) >> 15;
   int32_t out = (((lp4 * (int32_t)kyGainQ8) >> 7) * (int32_t)kyTrimQ8) >> 8;
+  return kyEchoTail(out);
+}
+
+// ECHO + soft knee. The echo runs before the knee, so dry + repeats can't
+// pass int16 either (same order as SFX).
+static int32_t __not_in_flash_func(kyEchoTail)(int32_t out) {
+  static uint16_t ePos = 0;
+  static uint8_t  flushSeen = 0;
+  const uint8_t fsq = kyEchoFlushSeq;
+  if (fsq != flushSeen) {                      // echo turned on: wipe the line (~0.1 ms once)
+    flushSeen = fsq;
+    uint32_t* w = (uint32_t*)kyEchoBuf;
+    for (uint16_t k = 0; k < KY_ECHO_LEN / 2; k++) w[k] = 0;
+  }
+  const uint16_t d = kyEchoDelay;
+  if (d) {
+    const uint16_t rd = (uint16_t)(ePos - d) & (KY_ECHO_LEN - 1);
+    const int32_t wet = kyEchoBuf[rd];
+    int32_t fbv = (wet * (int32_t)kyEchoFb) >> 8;
+    if (fbv < 0) fbv++;                        // round toward 0: a dead tail ends at 0
+    const int32_t wr = out + fbv;
+    kyEchoBuf[ePos] = (int16_t)constrain(wr, (int32_t)-32767, (int32_t)32767);
+    ePos = (ePos + 1) & (KY_ECHO_LEN - 1);
+    out += (wet * (int32_t)kyEchoWet) >> 8;
+  }
   // SOFT KNEE (KEYS only): exactly linear below KY_KNEE, then a smooth
   // t/(1+t) curve that approaches KY_CEIL (just under the bus limiter).
   // A FIXED curve — it can't pump like a limiter. Lets ordinary chords sit
@@ -405,7 +446,7 @@ void kyRecalc() {
   // LEVEL (square law) x TONE makeup: +4 dB at TONE fully down, fading to
   // 0 dB by half travel, so darkening sounds darker rather than quieter.
   {
-    uint32_t g = ((uint32_t)kyLevel * kyLevel) >> 8;                       // 0..254
+    uint32_t g = ((uint32_t)KY_LEVEL_FIXED * KY_LEVEL_FIXED) >> 8;         // fixed (volume = MIX page)
     // (not for STAB: its filter envelope already opens the sound up, so the
     //  makeup overshot — measured 40.9k peak at TONE 0 vs 28k at TONE full)
     uint32_t mk = (kyTone < 128 && d.fenvAmt == 0) ? (256u + ((128u - kyTone) * 154u) / 128u) : 256u;   // 256..410
@@ -967,7 +1008,7 @@ void kySlotFill(KySlot& b) {
   memset(&b, 0, sizeof b);
   b.valid = KY_SLOT_VALID;
   b.sound = kySound; b.mode = kyChordMode; b.oct = kyOct; b.voicing = kyVoicing; b.latch = kyLatch;
-  b.atk = kyAtk; b.rel = kyEnvLen; b.lvl = kyLevel; b.cond = kyLoopCond;
+  b.atk = kyAtk; b.rel = kyEnvLen; b.lvl = kyEcho; b.cond = (uint8_t)(kyLoopCond | 0x80);
   if (kyLoopHasData()) {
     b.bars = kyLoopBars; b.playing = kyLoopAudible() ? 1 : 0;
     memcpy(b.onM, kyLoopOnM, sizeof b.onM); memcpy(b.offM, kyLoopOffM, sizeof b.offM);
@@ -985,12 +1026,12 @@ void kySavePatch(uint8_t slot) {
 // (not the loop — that stays in the slots).
 void kySessionGet(uint8_t* b) {
   b[0] = kySound; b[1] = kyChordMode; b[2] = (uint8_t)kyOct; b[3] = kyVoicing; b[4] = kyLatch ? 1 : 0;
-  b[5] = kyAtk; b[6] = kyEnvLen; b[7] = kyLevel; b[8] = kyLoopCond;
+  b[5] = kyAtk; b[6] = kyEnvLen; b[7] = kyEcho; b[8] = (uint8_t)(kyLoopCond | 0x80);
 }
 void kySessionSet(const uint8_t* b) {
   kySound = b[0] % KY_NSND; kyChordMode = b[1] & 3; kyOct = constrain((int8_t)b[2], -2, 2);
   kyVoicing = b[3] % 3; kyLatch = b[4] != 0;
-  kyAtk = b[5]; kyEnvLen = b[6]; kyLevel = b[7]; kyLoopCond = b[8] & 3;
+  kyAtk = b[5]; kyEnvLen = b[6]; kyEcho = (b[8] & 0x80) ? b[7] : 0; kyLoopCond = b[8] & 3;
   kyRecalc(); kyRefreshLabels(true);
 }
 
@@ -1009,7 +1050,7 @@ void kySlotApply(const KySlot& b) {
   kyReleaseAll(); kyHeldN = 0;
   kySound = b.sound % KY_NSND; kyChordMode = b.mode & 3; kyOct = constrain(b.oct, -2, 2);
   kyVoicing = b.voicing % 3; kyLatch = b.latch != 0;
-  kyAtk = b.atk; kyEnvLen = b.rel; kyLevel = b.lvl; kyLoopCond = b.cond & 3;
+  kyAtk = b.atk; kyEnvLen = b.rel; kyEcho = (b.cond & 0x80) ? b.lvl : 0; kyLoopCond = b.cond & 3;   // bit 7: lvl = ECHO (6.4+)
   kyLoopClearData();
   if (b.bars >= 1 && b.bars <= 4) {
     memcpy(kyLoopOnM, b.onM, sizeof kyLoopOnM); memcpy(kyLoopOffM, b.offM, sizeof kyLoopOffM);
@@ -1050,7 +1091,7 @@ void kyResetAll() {
   kyReleaseAll(); kyHeldN = 0;
   kyLoopClearData(); kyLoopState = KYL_EMPTY;
   kySound = 0; kyChordMode = 0; kyOct = 0; kyOctDir = -1; kyVoicing = 1; kyLatch = false;
-  kyAtk = kyAtkDefault(0); kyEnvLen = 128; kyLevel = 220; kyLoopCond = 0;
+  kyAtk = kyAtkDefault(0); kyEnvLen = 128; kyEcho = 0; kyLoopCond = 0;
   kyPrevN = 0;
   kyRecalc(); kyRefreshLabels(true);
   kyLoopDirty = true; kyPosDirty = true; kyFuncDirty = true; kyBarsDirty = true;
@@ -1105,13 +1146,32 @@ static void kyExitTo(uint8_t to) {
 }
 static void kyExit(bool toDrums) { kyExitTo(toDrums ? 1 : 0); }
 
+// KEYS ECHO: tempo + the ECHO pot -> delay, feedback and wet level.
+// Every control tick, every screen (main sketch, next to sfxService()).
+// ECHO 0..7 = off. Above that, more = louder repeats AND more feedback.
+void kyEchoService() {
+  static uint32_t last = 0;
+  const uint32_t now = millis();
+  if (now - last < 10) return;
+  last = now;
+  const uint8_t e = kyEcho;
+  if (e < 8) { kyEchoDelay = 0; return; }
+  uint16_t tp = seq.tempo; if (tp < 20) tp = 20;
+  uint32_t d = (245760UL / tp) * 3;            // 3/16 (dotted 8th) at 16384 Hz
+  while (d >= KY_ECHO_LEN) d >>= 1;            // very slow tempo: halve rather than clip
+  kyEchoFb  = (uint16_t)(40 + (((uint32_t)e * 150) >> 8));   // 40..186 (0.16..0.73)
+  kyEchoWet = (uint16_t)(64 + (((uint32_t)e * 128) >> 8));   // 64..191 (0.25..0.75)
+  if (!kyEchoDelay) kyEchoFlushSeq++;          // off -> on: start from a clean line
+  kyEchoDelay = (uint16_t)d;
+}
+
 void kyUpdateControl() {
   const uint32_t now = millis();
 
   // POTS — soft takeover against the positions on entry
   {
     const int raw[3] = { analogRead(KY_PIN_CUT), analogRead(KY_PIN_RES), analogRead(KY_PIN_DCY) };
-    uint8_t* const dst[3] = { &kyAtk, &kyEnvLen, &kyLevel };
+    uint8_t* const dst[3] = { &kyAtk, &kyEnvLen, &kyEcho };
     bool changed = false;
     for (uint8_t L = 0; L < 3; L++) {
       if (!kyPotLive[L]) {
@@ -1332,8 +1392,8 @@ static void kyDrawFuncRow() {
 static int16_t kyBarW[3] = {-1,-1,-1};
 static bool    kyBarLive[3];
 static void kyDrawBars(bool full) {
-  static const char* const N[3] = {"ATTACK","RELEASE","LVL"};
-  const uint8_t val[3] = { kyAtk, kyEnvLen, kyLevel };
+  static const char* const N[3] = {"ATTACK","RELEASE","ECHO"};
+  const uint8_t val[3] = { kyAtk, kyEnvLen, kyEcho };
   for (uint8_t L = 0; L < 3; L++) {
     const int x = 6 + L * 106;
     if (full) {

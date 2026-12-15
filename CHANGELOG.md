@@ -2,6 +2,12 @@
 
 Each section is one firmware version. When the number in the `VERSION` file changes on `main`, GitHub publishes a release automatically. The section for that version becomes the release notes.
 
+## 6.4.0
+
+- **New MIX page** (pads 15+16): a level bar for each of the five engines. Pads 1-5 pick DRUMS, ACID, DRIFT, KEYS or SFX, and CUT sets its level. SFX has a level for the first time. MIX EDIT used to have only three levels (acid, DRIFT, drums).
+- **Mute:** on the MIX page, pads 9-13 mute or unmute the same five engines. Mutes are not saved.
+- **KEYS:** the DCY pot is now **ECHO**, a dotted-8th echo in time with the tempo. The KEYS volume moved to the MIX page. Older saves load with the echo off, and with KEYS and SFX at the normal level.
+
 ## 6.3.0
 
 Firmware for the new **V6 board** and the **V5 board**. The release has one `.uf2` file for each board. Use the file that matches your board (see the README). Saves from 6.2.0 should stay: the save format only adds new settings.

@@ -1,4 +1,4 @@
-# Acid Drip: user manual (firmware 6.3)
+# Acid Drip: user manual (firmware 6.4)
 
 This manual tells you how to play Acid Drip. For the hardware, the build and the firmware download, see the [README](../README.md).
 
@@ -77,7 +77,7 @@ Reset all does not change:
 
 - the save slots
 - the acid SETTINGS page and MODE page
-- the MIX EDIT levels
+- the MIX levels
 - the drum ROLL sounds and ROLL/TAP
 
 ---
@@ -337,7 +337,9 @@ In TRIAD and 7TH, one pad plays one chord. In NOTE, one pad plays one note (up t
 
 ### Pots
 
-CUT = attack (1 ms to about 2 s), RES = release, DCY = level.
+CUT = attack (1 ms to about 2 s), RES = release, DCY = ECHO.
+
+ECHO is a dotted-8th (3/16) echo in time with the tempo. Turn DCY fully down for no echo. Turn it up for louder repeats and a longer tail. The KEYS volume is on the [MIX page](#mix-edit) (pad 4).
 
 ### Looper (pad 15)
 
@@ -494,10 +496,27 @@ Holding pads 3+4+5+6 together for 4 seconds while in drum mode (and not holding 
 
 ## MIX EDIT
 
-Hold **pads 15+16** for 1 second. The pots then set the level of each engine:
+Hold **pads 15+16** for 1 second. The MIX page opens. It has a level bar for each engine:
 
-| Pot | Engine |
-|-----|--------|
+| Pad | Engine | Mute pad |
+|-----|--------|----------|
+| 1 | DRUMS | 9 |
+| 2 | ACID | 10 |
+| 3 | DRIFT | 11 |
+| 4 | KEYS | 12 |
+| 5 | SFX | 13 |
+
+1. Push a pad 1-5 to pick an engine. Its bar turns orange.
+2. Turn **CUT** to set its level. The level only starts to move when you turn CUT, so picking an engine does not change it.
+3. Push a pad 9-13 to mute or unmute that engine. A muted bar is grey and shows MUTE.
+
+The white tick next to each bar is the normal level. For DRUMS, DRIFT, KEYS and SFX it is at 2/3: above it is louder (up to +12 dB). For ACID it is at the top, because acid can only be turned down.
+
+Hold pads 15+16 again to go back. The levels are saved. The mutes are not saved: everything is unmuted at power-on.
+
+The MIX pot on the board (LEVEL on some panels) sets the level of everything on GP2 (drums, DRIFT, KEYS, SFX) against acid (GP15).
+
+-----|--------|
 | CUT | Acid |
 | RES | DRIFT |
 | DCY | Drums |
