@@ -131,7 +131,7 @@ static const int16_t __not_in_flash("audiotables") CH2_LVL_Q8[16][5] = {
   { 604,  688,  751,  764,  764},   // 11 VOWEL
   { 257,  256,  256,  250,  228},   // 12 ARPG
   { 254,  251,  250,  253,  252},   // 13 GONG
-  { 240,  251,  269,  278,  281},   // 14 WOBBLE (6.4, replaced CRUSH; sim)
+  { 255,  255,  255,  255,  255},   // 14 WOBBLE (6.4, replaced CRUSH; A-weighted sim, flat)
   { 257,  272,  296,  315,  332},   // 15 GATE
 };
 
@@ -525,18 +525,22 @@ int32_t __not_in_flash_func(ch2RenderSample)(){
           case 14: {  // WOBBLE (6.4, replaced CRUSH) — wobble bass: a saw
                       // through a resonant 2-pole lowpass (Chamberlin
                       // state-variable filter) whose cutoff an LFO sweeps
-                      // ~100 Hz .. ~1.8 kHz. RES (AMT) = wobble rate,
+                      // ~250 Hz .. ~1.8 kHz. RES (AMT) = wobble rate,
                       // 1..12 Hz, square law (slow, fine control low).
-                      // The LFO starts closed on every note (phase reset
-                      // in ch2ApplyStaged, +3/4 cycle here), so each hit
-                      // opens with the "wub". Shares ch2GatePhase with
-                      // GATE and PWM (one engine at a time).
+                      // The LFO starts HALF OPEN and opening on every
+                      // note (phase reset in ch2ApplyStaged). Test 2
+                      // started it fully closed at ~100 Hz: at a slow
+                      // rate or a short DCY the note ended before the
+                      // filter opened, so it was up to ~7 dB quieter
+                      // (A-weighted sim). Now level stays within 0.5 dB
+                      // over the whole RATE and DCY range. Shares
+                      // ch2GatePhase with GATE and PWM (one engine at a time).
                       // Q12 maths: f = 2 sin(pi fc / fs), damping 1200
                       // (Q ~3.4). f stays below 0.7, stable at this Q.
             static int32_t wbLow = 0, wbBand = 0;
-            uint8_t  u  = sinetable[(ch2GatePhase + 0xC0000000UL) >> 24];       // 0..255, starts at the bottom
+            uint8_t  u  = sinetable[ch2GatePhase >> 24];                        // 0..255, starts mid, rising
             ch2GatePhase += (uint32_t)(16 + ((uint32_t)ch2AmtS * ch2AmtS * 176UL) / 65025UL) * 16384UL;
-            int32_t  fq = 157 + (int32_t)(((uint32_t)u * u * 2668UL) >> 16);
+            int32_t  fq = 393 + (int32_t)(((uint32_t)u * u * 2432UL) >> 16);    // ~250 Hz .. ~1.8 kHz
             int32_t  x  = ((int32_t)(ch2Phase >> 24) - 128) << 4;
             wbLow += (fq * wbBand) >> 12;
             int32_t  hp = x - wbLow - ((1200 * wbBand) >> 12);
