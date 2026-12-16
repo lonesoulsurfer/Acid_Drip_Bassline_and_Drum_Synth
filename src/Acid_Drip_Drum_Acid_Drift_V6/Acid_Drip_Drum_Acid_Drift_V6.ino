@@ -123,6 +123,9 @@
 #define MOZZI_ANALOG_READ    MOZZI_ANALOG_READ_NONE
 #define MOZZI_AUDIO_PIN_1    15
 #define MOZZI_AUDIO_RATE     16384
+#ifndef ACID_OUT_CENTRED
+#define ACID_OUT_CENTRED 0   // 1 = textbook 128-centred acid output (changes the sound; see updateAudio)
+#endif
 #define MOZZI_CONTROL_RATE   256
 
 #include <Mozzi.h>
@@ -8654,15 +8657,37 @@ AudioOutput __not_in_flash_func(updateAudio)() {
     return MonoOutput::from8Bit(128);
   }
 
-  // ACID (GP15). Deviation from silence in the 8-bit domain (±127).
-  int32_t dev = 0;
+  // ACID (GP15).
+  // 6.4 FIX — WHAT THE PIN REALLY PLAYS. Mozzi 2 on the RP2040 runs PWM at
+  // 16 bits (PWMAudio), and from8Bit() expects a ZERO-CENTRED value: it
+  // shifts left 8 and PWMAudio takes it as int16. The acid path has always
+  // handed it rawOut (0-255, 128-centred), so 128..255 wrapped to negative:
+  // the pin plays rawOut as a SIGNED byte, (int8_t)rawOut. That IS the acid
+  // sound everyone knows (CLASSIC's "push into the bottom rail" lands on
+  // the true centre, and the wrap folds the waveform), so it stays exactly
+  // as it is at full level. What was broken is the MIX level: it scaled
+  // around 128, which on the pin is the RAIL, not silence — so turning acid
+  // DOWN made it LOUDER (more wrap folding). Now the level scales the
+  // signed value the pin plays, around its real centre (0). At full level
+  // the output is byte-identical to 6.3 (from8Bit((int8_t)v) == the old
+  // wrapped from8Bit(v)).
+  //   ACID_OUT_CENTRED 1 = the textbook path instead (128-centred, no wrap).
+  //   It changes the acid SOUND — test build only, for an A/B listen.
+  int32_t dev = 0;      // what the pin plays, signed 8-bit (normal path)
+  int32_t devSync = 0;  // 128-centred deviation (V5 sync path, as before)
   if (acidPlaying) {
-    int32_t d = (int32_t)computeAcidSample() - 128;             // deviation from silence
-    // MIX EDIT trim. Attenuate-only (gain <= 1.0, see MIX_UNITY_ACID), so
-    // it can't exceed the 8-bit range and needs no clipper. The soft clip
-    // that used to sit here is what made acid quieter above 2/3 travel.
-    if (mixAcidGainQ8 < 256) d = (d * (int32_t)mixAcidGainQ8) >> 8;
-    dev = d;
+    const uint8_t v = computeAcidSample();
+#if ACID_OUT_CENTRED
+    int32_t d = (int32_t)v - 128;
+#else
+    int32_t d = (int8_t)v;
+#endif
+    int32_t ds = (int32_t)v - 128;
+    if (mixAcidGainQ8 < 256) {                                  // MIX page level / mute
+      d  = (d  * (int32_t)mixAcidGainQ8) >> 8;
+      ds = (ds * (int32_t)mixAcidGainQ8) >> 8;
+    }
+    dev = d; devSync = ds;
   }
 
   // NORMAL MODE: acid only, on the exact proven 8-bit path (byte-identical
@@ -8675,7 +8700,8 @@ AudioOutput __not_in_flash_func(updateAudio)() {
 #if BENCH_AUDIO_HEADROOM
     benchAudioExit(__benchT0);
 #endif
-    return MonoOutput::from8Bit((uint8_t)constrain(128 + dev, (int32_t)0, (int32_t)255));
+    if (!acidPlaying) return MonoOutput::from8Bit(128);         // idle: unchanged from 6.3
+    return MonoOutput::from8Bit((int16_t)dev);
   }
 
   // SYNC MODE, V5 BOARD ONLY: GP2 is the clock line, so DRIFT *and* drums
@@ -8710,7 +8736,7 @@ AudioOutput __not_in_flash_func(updateAudio)() {
   int32_t sfx   = sfxRenderSample();                           // SFX (SFX.ino)
   if (mixSfxGainQ8 != 256) sfx = (sfx * (int32_t)mixSfxGainQ8) >> 8;
   keys += sfx;
-  int32_t sum = (dev << 8) + drift + drums + keys;             // 16-bit domain, centred 0
+  int32_t sum = (devSync << 8) + drift + drums + keys;         // 16-bit domain, centred 0
   sum = busSoftClip(sum);                                      // memoryless — no pumping
 #if BENCH_AUDIO_HEADROOM
   benchAudioExit(__benchT0);
