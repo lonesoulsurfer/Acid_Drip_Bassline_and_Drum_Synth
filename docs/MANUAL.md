@@ -190,8 +190,7 @@ FUNC → pad 9. These settings change how the acid voice plays:
 | Pad | Setting |
 |-----|---------|
 | 1 / 2 / 3 | Synth swing OFF / HALF / FULL. The synths follow the drum SWNG knob (OFF, half of it, or all of it). |
-| 4 | ENV: tap to switch CLASSIC (303 style) ↔ CLEAN. The tile shows the current one. |
-| 5 | (not used) |
+| 4 / 5 | Envelope CLASSIC (303 style) or CLEAN |
 | 6 | Accent sweep on or off: accents that come one after another build up, as on a 303 |
 | 7 | Accent strength LOW / MED / HIGH (each tap moves to the next) |
 | 8 | DRIVE: distortion into the filter, on or off |
