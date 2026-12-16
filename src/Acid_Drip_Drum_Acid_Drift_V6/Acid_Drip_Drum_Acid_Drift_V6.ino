@@ -2116,7 +2116,7 @@ uint8_t  ch2Amount       = 128;   // 0-255, generic live "character" knob via DC
 #define  CH2_NUM_SOUNDS 16
 const char* CH2_SND_NAMES[CH2_NUM_SOUNDS] = {
   "SUBSIN", "DTSQR", "FMBEL", "RINGM", "CLICK", "FOLDR", "PWM", "UNISN",
-  "SAW", "SUBDIV", "PLUK", "VOWEL", "ARPG", "GONG", "CRUSH", "GATE"
+  "SAW", "SUBDIV", "PLUK", "VOWEL", "ARPG", "GONG", "WOBBLE", "GATE"
 };
 // CH2_SND_NAMES index reference:
 //   0 SUBSIN — sub sine; ch2Amount blends in an octave-up sine (0 = pure
@@ -2148,7 +2148,8 @@ const char* CH2_SND_NAMES[CH2_NUM_SOUNDS] = {
 //              7.1:1 sheet metal). The index decays a quarter as fast as
 //              the amplitude and never reaches zero, so the metal partial
 //              genuinely outlasts the hit at every DCY setting
-//  14 CRUSH  — sample-and-hold decimation of the sine (time-domain lo-fi,
+//  14 WOBBLE — (6.4, replaced CRUSH) saw through an LFO-swept resonant lowpass, ch2Amount = wobble rate
+//     (old CRUSH note:) sample-and-hold decimation of the sine (time-domain lo-fi,
 //              vs FOLDR's amplitude-domain fold), ch2Amount sets hold length
 //  15 GATE   — amplitude chopped by a fast internal (non-harmonic) gate,
 //              ch2Amount sets the chop rate — stutter/tremolo texture
@@ -2174,8 +2175,8 @@ const char* CH2FUNCNAMES[8] = {"SND1","SND2","FOLW","ECHO","VERB","PATT","EVOL",
 // different on each: order matches ch2Sound 0-15, see CH2_SND_NAMES's
 // index reference above. Kept <=4 chars for the bar-label column.
 const char* CH2_AMT_LABELS[CH2_NUM_SOUNDS] = {
-  "SHMR","DTUN","IDX","MIX","CLK","FOLD","DUTY","DTUN",
-  "WDTH","ROOT","TONE","VOWL","SPD","METL","LOFI","CHOP"
+  "SHMR","DTUN","IDX","MIX","CLK","FOLD","MOD","DTUN",
+  "WDTH","ROOT","TONE","VOWL","SPD","METL","RATE","CHOP"
 };
 // PITCH MODES v2. Built around FOLW — it works because it is tied to the
 // notes acid actually plays — so six of the eight are FOLW plus one musical
@@ -2752,8 +2753,7 @@ void ch2ApplyPotRaw(uint8_t lane, int raw) {
   switch (lane) {
     case 0: ch2Octave = (int8_t)((raw * 5L) / 1024) - 2; ch2OctDisplay = (uint16_t)raw; break;
     case 1:
-      if (ch2Sound == 1 || ch2Sound == 7) ch2DetuneCents = (int16_t)((raw * 30L) / 1023);
-      else                                ch2Amount      = (uint8_t)(raw >> 2);
+      ch2Amount = (uint8_t)(raw >> 2);   // 6.4: every engine, DTSQR/UNISN included (they detune from it now)
       ch2AmtDisplay = (uint16_t)raw;
       break;
     case 2: {                                                     // log decay 25ms..2s
@@ -2785,9 +2785,7 @@ void ch2UnpackDecay(uint8_t v) {
 // them from the loaded parameters (inverse of ch2ApplyPotRaw's lanes 0/1).
 void ch2SyncDisplays() {
   ch2OctDisplay = (uint16_t)(((int)ch2Octave + 2) * 1024 / 5 + 102);   // centre of the octave band
-  ch2AmtDisplay = (ch2Sound == 1 || ch2Sound == 7)
-                ? (uint16_t)(((int32_t)ch2DetuneCents * 1023L) / 30)
-                : (uint16_t)((uint16_t)ch2Amount << 2);
+  ch2AmtDisplay = (uint16_t)((uint16_t)ch2Amount << 2);
 }
 
 // Per-step automation playback: for each recorded lane not being actively
@@ -2872,9 +2870,12 @@ volatile uint16_t ch2Env      = 0;      // 8.8 fixed-point envelope level — 0 
 volatile uint16_t ch2EnvM     = 65490;  // per-sample decay multiplier (~400ms to near-silent at 16384Hz)
 volatile uint32_t ch2DetuneRatioQ16 = 65536;  // Q16 second-voice ratio (1 + cents/1731), set every
                                               // trigger — shared by BOTH dual-osc engines (DTSQR, UNISN)
-volatile uint8_t  ch2ClickCount = 0;     // CLICK: samples of noise-burst attack remaining
+volatile uint16_t ch2ClickCount = 0;     // CLICK: samples of noise-burst attack remaining
+volatile uint16_t ch2ClickLen   = 1;     // CLICK: burst length this note (for its decay)
+volatile uint32_t ch2Phase2     = 0;     // DTSQR / UNISN: 2nd voice, its OWN accumulator (6.4)
+volatile uint32_t ch2Phase3     = 0;     // UNISN: 3rd voice
 volatile uint8_t  ch2NoiseIdx   = 0;     // CLICK + NOIZ: running index into noisetable[] for the burst
-#define  CH2_CLICK_LEN_MAX 24            // CLICK: longest burst at ch2Amount==255, ~1.5ms @16384Hz
+#define  CH2_CLICK_LEN_MAX 400           // CLICK: longest burst at ch2Amount==255, ~24ms @16384Hz (6.4: was 24 = 1.5ms, inaudible)
 // ── SND2 (engines 8-15) new persistent state — see Drift.ino's engine
 // switch for how each is used, and triggerCh2Pulse() for where they're
 // reset. Same cost class as ch2ClickCount/ch2NoiseIdx above.
@@ -3416,7 +3417,7 @@ void ch2NotePlay(uint8_t idx) {
 // Staged DRIFT notes for the timing engine (ring; a slot is consumed well
 // before it can come round again — at most a few notes per step).
 #define CH2_TRIG_SLOTS 8
-struct Ch2Trig { uint32_t phaseInc, detune, lfsr; uint16_t ksDelay, envM; uint8_t click, noiseIdx, pluck; };
+struct Ch2Trig { uint32_t phaseInc, detune, lfsr; uint16_t ksDelay, envM, click; uint8_t noiseIdx, pluck, amt; };
 Ch2Trig ch2TrigStage[CH2_TRIG_SLOTS];
 uint8_t ch2TrigW = 0;
 
@@ -3527,7 +3528,9 @@ void triggerCh2Pulse() {
   // CLICK's noise-burst attack — length scales with ch2Amount so the DCY
   // pot controls "how much click" live. Zero for every other engine, so
   // this is a no-op there.
-  tg.click    = (ch2Sound == 4) ? (uint8_t)(1 + ((uint32_t)ch2Amount * CH2_CLICK_LEN_MAX) / 255) : 0;
+  // 6.4: square law, 2 samples (a tick) .. 400 (~24 ms, a chiff).
+  tg.click    = (ch2Sound == 4) ? (uint16_t)(2 + ((uint32_t)ch2Amount * ch2Amount * (CH2_CLICK_LEN_MAX - 2)) / 65025UL) : 0;
+  tg.amt      = ch2Amount;   // DTSQR / UNISN: start phase of voices 2/3
   tg.noiseIdx = (uint8_t)(millis() & 0x3F);  // cheap re-seed so repeated hits don't sound identical
 
   // SND2 engines' own state — reset unconditionally regardless of which
@@ -3587,6 +3590,9 @@ void __not_in_flash_func(ch2ApplyStaged)(uint8_t slot) {
   ch2Phase          = 0;          // restart phase for a clean attack transient
   ch2DetuneRatioQ16 = tg.detune;
   ch2ClickCount     = tg.click;
+  ch2ClickLen       = tg.click ? tg.click : 1;
+  ch2Phase2         = (uint32_t)tg.amt << 22;            // DTSQR/UNISN: 0 at AMT 0 (one voice), 1/4 cycle at max
+  ch2Phase3         = (uint32_t)0 - ((uint32_t)tg.amt << 21);
   ch2NoiseIdx       = tg.noiseIdx;
   ch2SubDivFlip     = 0;          // SUBDIV starts each note on the low half
   ch2CrushCtr       = 0;          // CRUSH recomputes immediately

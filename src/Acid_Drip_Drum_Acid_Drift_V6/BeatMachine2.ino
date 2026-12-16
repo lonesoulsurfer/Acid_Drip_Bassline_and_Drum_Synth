@@ -85,7 +85,7 @@ extern volatile uint32_t ch2PhaseInc;
 extern volatile uint16_t ch2Env;
 extern volatile uint16_t ch2EnvM;
 extern volatile uint32_t ch2DetuneRatioQ16;   // Q16 second-voice ratio — DTSQR + UNISN
-extern volatile uint8_t  ch2ClickCount;       // CLICK: noise-burst samples remaining
+extern volatile uint16_t ch2ClickCount;       // CLICK: noise-burst samples remaining
 extern volatile uint8_t  ch2NoiseIdx;         // CLICK: running index into noisetable[]
 extern int16_t  ch2EchoBuf[];                 // ECHO delay line (CH2_ECHO_LEN samples, power of 2)
 extern volatile uint16_t ch2EchoDelay;        // ECHO delay in samples, 0 = off

@@ -64,8 +64,8 @@ Acid Drip is a DIY groovebox with five instruments: a 16-step acid bassline synt
 
 The latest release has two `.uf2` files. Download the one for your board:
 
-- `AcidDrip-v6.4.0-V6-board.uf2` for the **V6 board**
-- `AcidDrip-v6.4.0-V5-board.uf2` for the **V5 board**
+- `AcidDrip-v6.4.1-V6-board.uf2` for the **V6 board**
+- `AcidDrip-v6.4.1-V5-board.uf2` for the **V5 board**
 
 > **Warning:** Do not use **Code → Download ZIP** to get the firmware. That ZIP has the source code only. It does not have the `.uf2` file. Get the `.uf2` file from the [latest release](https://github.com/lonesoulsurfer/Acid_Drip_Bassline_and_Drum_Synth/releases/latest).
 
@@ -179,7 +179,7 @@ This method uses a tool from the Arduino IDE. You must install the Arduino IDE a
 $base = "$env:LOCALAPPDATA\Arduino15\packages\rp2040"
 $py = (Get-ChildItem "$base\tools\pqt-python3" -Recurse -Filter "python3*.exe" | Select-Object -First 1).FullName
 $tool = (Get-ChildItem "$base\hardware\rp2040" -Recurse -Filter uf2conv.py | Sort-Object FullName -Descending | Select-Object -First 1).FullName
-& $py -I $tool --serial COM5 --family RP2040 --deploy ".\AcidDrip-v6.4.0-V6-board.uf2"
+& $py -I $tool --serial COM5 --family RP2040 --deploy ".\AcidDrip-v6.4.1-V6-board.uf2"
 ```
 
 8. Wait about 10 seconds. Acid Drip restarts with the new firmware.

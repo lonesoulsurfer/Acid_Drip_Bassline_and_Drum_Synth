@@ -264,7 +264,7 @@ Pads 7+8 open DRIFT's own FUNC page:
 | Pad | Page | Values (pads 1-8) |
 |-----|------|-------------------|
 | 9 | SND1 | SUBSIN / DTSQR / FMBEL / RINGM / CLICK / FOLDR / PWM / UNISN |
-| 10 | SND2 | SAW / SUBDIV / PLUK / VOWEL / ARPG / GONG / CRUSH / GATE |
+| 10 | SND2 | SAW / SUBDIV / PLUK / VOWEL / ARPG / GONG / WOBBLE / GATE |
 | 11 | FOLW | Pitch mode, see below |
 | 12 | ECHO | OFF / 8D / 1/4 / 4D / 1/2 / 8FB / 4FB / 2FB |
 | 13 | VERB | OFF / SML / MED / BIG / HALL / MEDW / BIGW / WASH |
@@ -273,6 +273,27 @@ Pads 7+8 open DRIFT's own FUNC page:
 | 16 | REC | Knob recorder, see below |
 
 All 16 engines play at about the same loudness, so you can change engines while you play.
+
+### What RES (AMT) does on each engine
+
+| Engine | Label | RES |
+|--------|-------|-----|
+| SUBSIN | SHMR | Adds an octave-up sine on top of the sub |
+| DTSQR | DTUN | Two squares. 0 = one square, up = detuned, wide and beating |
+| FMBEL | IDX | FM brightness |
+| RINGM | MIX | Clean sine to full ring-mod clang |
+| CLICK | CLK | Noise click on each hit, from a short tick to a 24 ms chiff |
+| FOLDR | FOLD | Wavefold drive |
+| PWM | MOD | 0 = plain square, up = the pulse width moves deeper and faster |
+| UNISN | DTUN | Three sines. 0 = one sine, up = wider detune |
+| SAW | WDTH | Two saws, wider |
+| SUBDIV | ROOT | Sub-octave square, then the root on top, then the octave up |
+| PLUK | TONE | Soft to hard pluck |
+| VOWEL | VOWL | "ah" to "ee" |
+| ARPG | SPD | Arpeggio speed |
+| GONG | METL | Bell to sheet metal |
+| WOBBLE | RATE | Wobble bass (saw through a swept resonant filter), wobble speed 1 to 12 Hz |
+| GATE | CHOP | Chop speed |
 
 ### FOLW (pitch modes)
 
@@ -343,8 +364,10 @@ ECHO is a dotted-8th (3/16) echo in time with the tempo. Turn DCY fully down for
 
 ### Looper (pad 15)
 
-1. Tap pad 15. It flashes (READY). Recording starts with the first key that you play, on the nearest bar. If nothing plays, the clock starts.
-2. Tap pad 15 again to close the loop at the end of that bar. The loop is 1 to 4 bars long (it closes itself at 4).
+1. Tap pad 15. It flashes (READY). Recording starts with the first key that you play: that key is step 1 of the loop. If nothing plays, the clock starts.
+2. Tap pad 15 again to close the loop. It closes at the end of the bar you are in, counted from your first key. The loop is 1 to 4 bars long (it closes itself at 4).
+
+Keys go to the nearest 16th of the beat that you **hear**. Every key keeps its place in the bar, also after you stop and start again. KEYS stays in time with the drums and DRIFT, also when acid does not play.
 3. While the loop plays, tap pad 15 to record on top (overdub). Tap again to stop the overdub.
 4. Hold pad 15 for 0.7 seconds to clear the loop.
 
