@@ -35,7 +35,7 @@ extern volatile uint32_t ch2PhaseInc;
 extern volatile uint16_t ch2Env;
 extern volatile uint16_t ch2EnvM;
 extern volatile uint32_t ch2DetuneRatioQ16;   // Q16 second-voice ratio — DTSQR + UNISN + SAW
-extern volatile uint8_t  ch2ClickCount;       // CLICK: noise-burst samples remaining
+extern volatile uint16_t ch2ClickCount;       // CLICK: noise-burst samples remaining
 extern volatile uint8_t  ch2NoiseIdx;         // CLICK + NOIZ: running index into noisetable[]
 extern int16_t  ch2EchoBuf[];                 // ECHO delay line (CH2_ECHO_LEN samples, power of 2)
 extern volatile uint16_t ch2EchoDelay;        // ECHO delay in samples, 0 = off
@@ -65,6 +65,9 @@ extern volatile uint32_t ch2NoisePhase;       // NOIZ: pitched LFSR clock accumu
 extern volatile uint32_t ch2VowP1;            // VOWEL: formant-1 phase (absolute Hz)
 extern volatile uint32_t ch2VowP2;            // VOWEL: formant-2 phase
 extern volatile uint32_t ch2GatePhase;        // GATE: free-running chop phase
+extern volatile uint16_t ch2ClickLen;         // CLICK: burst length this note
+extern volatile uint32_t ch2Phase2;           // DTSQR / UNISN: voice 2 accumulator
+extern volatile uint32_t ch2Phase3;           // UNISN: voice 3 accumulator
 
 // Ring buffer sizing: capacity stays deep (bmPWM.setBuffers below) so it
 // can absorb one specific atomic, un-interspersable stall — the mode-switch
@@ -115,13 +118,13 @@ extern volatile uint32_t ch2GatePhase;        // GATE: free-running chop phase
 // verb/soft-clip, so those behave the same for every engine.
 static const int16_t __not_in_flash("audiotables") CH2_LVL_Q8[16][5] = {
   { 257,  289,  319,  330,  322},   //  0 SUBSIN
-  { 243,  244,  245,  245,  246},   //  1 DTSQR
+  { 173,  189,  221,  264,  292},   //  1 DTSQR  (6.4 real detune, re-matched by sim)
   { 257,  257,  257,  253,  228},   //  2 FMBEL
   { 257,  325,  338,  260,  197},   //  3 RINGM
   { 257,  257,  257,  256,  256},   //  4 CLICK
   { 257,  245,  231,  229,  254},   //  5 FOLDR
   { 177,  169,  169,  174,  191},   //  6 PWM
-  { 360,  362,  364,  367,  368},   //  7 UNISN
+  { 256,  263,  307,  384,  459},   //  7 UNISN  (6.4 3 voices, re-matched by sim)
   { 282,  325,  371,  410,  440},   //  8 SAW
   { 325,  324,  322,  315,  306},   //  9 SUBDIV
   { 764,  764,  764,  764,  764},   // 10 PLUK
@@ -179,24 +182,22 @@ int32_t __not_in_flash_func(ch2RenderSample)(){
             s16 = (int16_t)(v1 + (((int32_t)(v2 - v1) * ch2AmtS) >> 9));
             break;
           }
-          case 1: {  // DTSQR — TWO detuned squares (root + ratio'd second
-                     // voice, same ch2DetuneRatioQ16 scheme as UNISN),
-                     // summed and halved. The old single-oscillator
-                     // version just played slightly sharp — beating only
-                     // existed against ch1 on the same note. This one
-                     // beats against ITSELF, so the width survives any
-                     // PITCH interval. RES pot (detune) sets the spread.
-            // +0x40000000 = 90-degree head-start on osc 2. Without it,
-            // phase2 = ch2Phase*ratio starts at 0 too (ch2Phase resets to
-            // 0 each trigger), so both squares are IDENTICAL at note onset
-            // and only drift apart over the note — at musical detune on a
-            // short pulse, they barely diverge before the envelope kills
-            // them, which is why DTUN sounded like it did nothing. The
-            // offset makes the two voices immediately distinct (instant
-            // thickening) with the detune beating layered on top.
-            uint32_t phase2 = (uint32_t)(((uint64_t)ch2Phase * ch2DetuneRatioQ16) >> 16) + 0x40000000UL;
-            int16_t v1 = (ch2Phase < 0x80000000UL) ? 127 : -128;
-            int16_t v2 = (phase2   < 0x80000000UL) ? 127 : -128;
+          case 1: {  // DTSQR — TWO detuned squares, summed and halved.
+                     // 6.4: RES (AMT) sets the detune, 0 to ~60 cents
+                     // (square law: fine chorus low, wide at the top),
+                     // and voice 2's start phase (0 .. 1/4 cycle).
+                     // AMT 0 = one plain square.
+                     //
+                     // Voice 2 used to be ch2Phase * ratio. ch2Phase wraps
+                     // every cycle, so voice 2 was HARD-SYNCED to voice 1:
+                     // it never drifted, never beat, and the knob only
+                     // moved a small glitch. That is why RES did nothing.
+                     // Voice 2 now has its own accumulator (ch2Phase2,
+                     // start phase set in ch2ApplyStaged).
+            const uint32_t det = ((uint32_t)ch2AmtS * ch2AmtS * 2313UL) / 65025UL;   // Q16, ~60 cents
+            ch2Phase2 += (uint32_t)(((uint64_t)ch2PhaseInc * (65536UL + det)) >> 16);
+            int16_t v1 = (ch2Phase  < 0x80000000UL) ? 127 : -128;
+            int16_t v2 = (ch2Phase2 < 0x80000000UL) ? 127 : -128;
             s16 = (int16_t)((v1 + v2) >> 1);
             break;
           }
@@ -227,14 +228,21 @@ int32_t __not_in_flash_func(ch2RenderSample)(){
             s16 = (int16_t)(carrier + (((int32_t)(ring - carrier) * ch2AmtS) >> 8));
             break;
           }
-          case 4: {  // CLICK — sub sine plus a short noise-burst attack
-                     // transient (ch2ClickCount samples, length set at
-                     // trigger from ch2AmtS).
+          case 4: {  // CLICK — sub sine plus a noise-burst attack.
+                     // 6.4: RES sets the burst length, 2 samples (a tick)
+                     // to ~24 ms (a chiff), square law, set at trigger.
+                     // The burst is full level and fades out over its
+                     // length. It was 1-24 samples (max 1.5 ms) at half
+                     // level, so RES did almost nothing. White noise from
+                     // the xorshift (PLUK's, reseeded every note) instead
+                     // of the 64-entry table, which repeats as a 256 Hz
+                     // tone on a long burst.
             s16 = (int16_t)sinetable[ch2Phase >> 24] - 128;
             if(ch2ClickCount){
-              int16_t n = (int16_t)noisetable[ch2NoiseIdx & 63] - 128;
-              s16 = (int16_t)constrain((int32_t)s16 + (n >> 1), -128, 127);
-              ch2NoiseIdx++;
+              uint32_t r = ch2NoiseLfsr; r ^= r << 13; r ^= r >> 17; r ^= r << 5; ch2NoiseLfsr = r;
+              int32_t n = (int32_t)(int8_t)(r >> 24);
+              n = (n * (int32_t)ch2ClickCount) / (int32_t)ch2ClickLen;       // fade out
+              s16 = (int16_t)constrain((int32_t)s16 + n, (int32_t)-128, (int32_t)127);
               ch2ClickCount--;
             }
             break;
@@ -273,16 +281,18 @@ int32_t __not_in_flash_func(ch2RenderSample)(){
             s16 = (ch2Phase < thresh) ? 127 : -128;
             break;
           }
-          case 7: {  // UNISN — two sines, root + ch2DetuneCents-spaced,
-                     // summed and halved for a thicker sub/pad layer.
-            // +0x40000000 = 90-degree head-start on osc 2 — see DTSQR
-            // (case 1) for the full why. Same shared-phase-0 defeat, same
-            // fix: immediate two-voice thickening instead of waiting for
-            // a beat that a short pulse never completes.
-            uint32_t phase2 = (uint32_t)(((uint64_t)ch2Phase * ch2DetuneRatioQ16) >> 16) + 0x40000000UL;
-            int16_t  v1 = (int16_t)sinetable[ch2Phase >> 24] - 128;
-            int16_t  v2 = (int16_t)sinetable[phase2 >> 24] - 128;
-            s16 = (int16_t)((v1 + v2) >> 1);
+          case 7: {  // UNISN — three sines: root, one detuned up, one
+                     // down (6.4, was two). RES (AMT) sets the spread,
+                     // 0 to +-60 cents, square law. AMT 0 = one pure sine.
+                     // Own accumulators for voices 2/3 — see DTSQR for
+                     // why ch2Phase * ratio never detuned anything.
+            const uint32_t det = ((uint32_t)ch2AmtS * ch2AmtS * 2313UL) / 65025UL;
+            ch2Phase2 += (uint32_t)(((uint64_t)ch2PhaseInc * (65536UL + det)) >> 16);
+            ch2Phase3 += (uint32_t)(((uint64_t)ch2PhaseInc * (65536UL - det)) >> 16);
+            int16_t v1 = (int16_t)sinetable[ch2Phase  >> 24] - 128;
+            int16_t v2 = (int16_t)sinetable[ch2Phase2 >> 24] - 128;
+            int16_t v3 = (int16_t)sinetable[ch2Phase3 >> 24] - 128;
+            s16 = (int16_t)((2 * v1 + v2 + v3) >> 2);
             break;
           }
           // ── SND2 (engines 8-15) — see CH2_SND_NAMES for the full index
