@@ -2,6 +2,17 @@
 
 Each section is one firmware version. When the number in the `VERSION` file changes on `main`, GitHub publishes a release automatically. The section for that version becomes the release notes.
 
+## 6.4.1
+
+- **KEYS looper timing:** keys that you played on the beat were often recorded one 16th late. The looper did not allow for the 50 ms that the sound takes to reach the jack. Worse at faster tempos. Fixed, for recording and overdub.
+- **KEYS looper start:** the loop now starts on your first key (step 1), not on the nearest bar. So a loop no longer starts with silent steps. Each key keeps its place in the bar, also after a stop and start.
+- **DRIFT, RES (AMT) now works on every engine:**
+  - **DTSQR and UNISN:** the second voice was locked to the first, so the detune did nothing. Now real detune. UNISN has three voices. Saves that used these two engines sound a little different.
+  - **CLICK:** the click is now up to 24 ms long (was 1.5 ms).
+  - **PWM:** RES now sets how deep and fast the pulse width moves (label MOD).
+  - **SUBDIV:** RES now goes from the sub only, to sub + root, to sub + root + octave up.
+- **DRIFT WOBBLE** (SND2, pad 7) replaces CRUSH: a wobble bass. RES sets the wobble speed. Saves that used CRUSH now play WOBBLE.
+
 ## 6.4.0
 
 - **New MIX page** (pads 15+16): a level bar for each of the five engines. Pads 1-5 pick DRUMS, ACID, DRIFT, KEYS or SFX, and CUT sets its level. SFX has a level for the first time. MIX EDIT used to have only three levels (acid, DRIFT, drums).
