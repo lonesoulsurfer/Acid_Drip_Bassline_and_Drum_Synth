@@ -511,20 +511,13 @@ Hold **pads 15+16** for 1 second. The MIX page opens. It has a level bar for eac
 2. Turn **CUT** to set its level. The level only starts to move when you turn CUT, so picking an engine does not change it.
 3. Push a pad 9-13 to mute or unmute that engine. A muted bar is grey and shows MUTE.
 
-**A.DRV** (pad 6) is acid's drive. At the bottom (white tick) acid is clean. Turn CUT up for more drive: acid gets louder, squarer and harder. The ACID bar (pad 2) then sets acid's real volume.
+**A.DRV** (pad 6) is acid's drive. At the bottom (white tick), acid sounds as it did in 6.3 with the acid level at full. Turn CUT up for more drive: acid gets louder, squarer and harder. The ACID bar (pad 2) then sets acid's real volume. If you used a low acid level in 6.3, that setting is now your drive, so acid sounds the same.
 
 The white tick next to each bar is the normal level. For DRUMS, DRIFT, KEYS and SFX it is at 2/3: above it is louder (up to +12 dB). For ACID it is at the top, because acid can only be turned down.
 
 Hold pads 15+16 again to go back. The levels are saved. The mutes are not saved: everything is unmuted at power-on.
 
 The MIX pot on the board (LEVEL on some panels) sets the level of everything on GP2 (drums, DRIFT, KEYS, SFX) against acid (GP15).
-
------|--------|
-| CUT | Acid |
-| RES | DRIFT |
-| DCY | Drums |
-
-The MIX pot on the board (LEVEL on some panels) sets the level of everything on GP2 (drums, DRIFT, KEYS, SFX) against acid (GP15). MIX EDIT lets you balance DRIFT against the drums, which the MIX pot cannot do. Hold pads 15+16 again to go back. The levels are saved.
 
 ---
 

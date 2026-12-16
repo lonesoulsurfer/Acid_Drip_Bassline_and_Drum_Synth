@@ -1,6 +1,6 @@
 /*
  * =====================================================================
- *        Acid Drip 6.3 — RP2040 groovebox: ACID + DRIFT + KEYS + SFX + DRUMS
+ *        Acid Drip 6.4 — RP2040 groovebox: ACID + DRIFT + KEYS + SFX + DRUMS
  *        Acid synthesis engine ported from reference "Badass Bass"
  * =====================================================================
  *

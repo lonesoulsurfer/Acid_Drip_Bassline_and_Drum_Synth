@@ -47,11 +47,12 @@ Acid Drip is a DIY groovebox with five instruments: a 16-step acid bassline synt
 - **GP8 freed for sync.** On the V5 board, GP8 was the screen reset. On the V6 board, the screen reset is on the Pico RUN pin, so the screen resets with the Pico. This frees GP8, and GP8 is now the sync pin. GP2 is now only audio.
 - **New front panel.** The labels show the new chords: DRUM (9+10), SYNTHS (11+12), CHAINING (13+14) and MIX EDIT (15+16).
 
-**The firmware (6.3)**
+**The firmware (6.4)**
 
 - **Two new synth engines since V5:**
   - **KEYS:** play chords or notes on the pads, in the key of the acid pattern. 5 sounds (PAD, STAB, ORGN, EPNO, MOOG), an arpeggiator, LATCH and a looper.
   - **SFX:** 8 live sound effects (SIREN, LASER, PWM, MOOG, TALK, ZAP, BOMB, WAH) with their own echo, tempo sync, GLIDE and LATCH.
+- **MIX page** (pads 15+16): a level and a mute for each engine (DRUMS, ACID, DRIFT, KEYS, SFX), plus acid DRIVE.
 - New chords: pads 11+12 go through the synth screens ACID → DRIFT → KEYS → SFX, pads 13+14 start pattern chaining.
 - The whole session is saved automatically, with UNDO (pads 7+8+1), new acid sounds, step FX, drum ROLL and more. The [CHANGELOG](CHANGELOG.md) lists every change.
 
@@ -63,8 +64,8 @@ Acid Drip is a DIY groovebox with five instruments: a 16-step acid bassline synt
 
 The latest release has two `.uf2` files. Download the one for your board:
 
-- `AcidDrip-v6.3.0-V6-board.uf2` for the **V6 board**
-- `AcidDrip-v6.3.0-V5-board.uf2` for the **V5 board**
+- `AcidDrip-v6.4.0-V6-board.uf2` for the **V6 board**
+- `AcidDrip-v6.4.0-V5-board.uf2` for the **V5 board**
 
 > **Warning:** Do not use **Code → Download ZIP** to get the firmware. That ZIP has the source code only. It does not have the `.uf2` file. Get the `.uf2` file from the [latest release](https://github.com/lonesoulsurfer/Acid_Drip_Bassline_and_Drum_Synth/releases/latest).
 
@@ -178,7 +179,7 @@ This method uses a tool from the Arduino IDE. You must install the Arduino IDE a
 $base = "$env:LOCALAPPDATA\Arduino15\packages\rp2040"
 $py = (Get-ChildItem "$base\tools\pqt-python3" -Recurse -Filter "python3*.exe" | Select-Object -First 1).FullName
 $tool = (Get-ChildItem "$base\hardware\rp2040" -Recurse -Filter uf2conv.py | Sort-Object FullName -Descending | Select-Object -First 1).FullName
-& $py -I $tool --serial COM5 --family RP2040 --deploy ".\AcidDrip-v6.3.0-V6-board.uf2"
+& $py -I $tool --serial COM5 --family RP2040 --deploy ".\AcidDrip-v6.4.0-V6-board.uf2"
 ```
 
 8. Wait about 10 seconds. Acid Drip restarts with the new firmware.
