@@ -5,6 +5,7 @@ Each section is one firmware version. When the number in the `VERSION` file chan
 ## 6.4.0
 
 - **New MIX page** (pads 15+16): a level bar for each of the five engines. Pads 1-5 pick DRUMS, ACID, DRIFT, KEYS or SFX, and CUT sets its level. SFX has a level for the first time. MIX EDIT used to have only three levels (acid, DRIFT, drums).
+- **Acid DRIVE and VOLUME:** pad 6 on the MIX page (A.DRV) sets acid's drive, the loud, square sound you got before by turning the old acid level down. Pad 2 (ACID) is now acid's real volume. Your saved acid level becomes the drive, so acid sounds the same after the update.
 - **Mute:** on the MIX page, pads 9-13 mute or unmute the same five engines. Mutes are not saved.
 - **KEYS:** the DCY pot is now **ECHO**, a dotted-8th echo in time with the tempo. The KEYS volume moved to the MIX page. Older saves load with the echo off, and with KEYS and SFX at the normal level.
 

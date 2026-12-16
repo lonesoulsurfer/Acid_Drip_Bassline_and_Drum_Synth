@@ -505,10 +505,13 @@ Hold **pads 15+16** for 1 second. The MIX page opens. It has a level bar for eac
 | 3 | DRIFT | 11 |
 | 4 | KEYS | 12 |
 | 5 | SFX | 13 |
+| 6 | A.DRV (acid drive) | - |
 
-1. Push a pad 1-5 to pick an engine. Its bar turns orange.
+1. Push a pad 1-6 to pick a bar. It turns orange.
 2. Turn **CUT** to set its level. The level only starts to move when you turn CUT, so picking an engine does not change it.
 3. Push a pad 9-13 to mute or unmute that engine. A muted bar is grey and shows MUTE.
+
+**A.DRV** (pad 6) is acid's drive. At the bottom (white tick) acid is clean. Turn CUT up for more drive: acid gets louder, squarer and harder. The ACID bar (pad 2) then sets acid's real volume.
 
 The white tick next to each bar is the normal level. For DRUMS, DRIFT, KEYS and SFX it is at 2/3: above it is louder (up to +12 dB). For ACID it is at the top, because acid can only be turned down.
 
