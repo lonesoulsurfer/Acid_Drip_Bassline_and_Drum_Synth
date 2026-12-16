@@ -7,12 +7,17 @@
 // LOOPER v2 — a tap-in / tap-out looper. Records what KEYS actually
 // sounded (chords / notes, LATCH included), quantised to 16ths, and plays it
 // back in time on EVERY screen.
-//   pad 15 REC  tap when empty  -> READY (flashing). Recording starts with
-//                                  your FIRST key, snapped to the nearest bar
-//                                  (a pickup in the last beat of a bar starts
-//                                  the loop at the next bar and lands at the
-//                                  loop's end). If nothing is playing, REC
-//                                  starts the clock itself.
+//   pad 15 REC  tap when empty  -> READY (flashing). Recording starts ON
+//                                  your FIRST key (quantised to the nearest
+//                                  16th): that key is step 1 of the loop.
+//                                  6.4: it used to snap to the nearest BAR,
+//                                  so a first key mid-bar left silent steps
+//                                  at the loop's top (the REC bar ran on with
+//                                  no sound). The loop still keeps its place
+//                                  in the bar (kyLoopPhase, saved), so it
+//                                  stays in time after a transport restart.
+//                                  If nothing is playing, REC starts the
+//                                  clock itself.
 //               tap while REC   -> close the loop at the end of this bar:
 //                                  its length = the bars you played (1-4;
 //                                  it closes itself at 4).
@@ -167,6 +172,7 @@ static uint8_t  kyLoopOnM[KY_LOOP_MAX], kyLoopOffM[KY_LOOP_MAX], kyRecMark[KY_LO
 static uint8_t  kyRecLastOnPos[8];
 static uint16_t kyClock = 0; static bool kyClkArmed = false;
 static uint16_t kyLoopOrigin = 0;
+static uint8_t  kyLoopPhase  = 0;          // 6.4: 16th within the bar where the loop's step 1 sits (0-15)
 static uint32_t kyStepUs = 0;
 static bool     kyFromLoop = false;        // actions below come from loop playback
 static int8_t   kyLoopHeldPad = -1;        // chord modes: chord the LOOP is sounding
@@ -733,7 +739,7 @@ static void kyLoopClearData() {
   memset(kyLoopOnM, 0, sizeof kyLoopOnM); memset(kyLoopOffM, 0, sizeof kyLoopOffM);
   memset(kyRecMark, 0, sizeof kyRecMark);
   memset(kyPickOn, 0, sizeof kyPickOn);   memset(kyPickOff, 0, sizeof kyPickOff);
-  kyOriginSet = false; kyCloseAtBar = false; kyLoopBars = 0;
+  kyOriginSet = false; kyCloseAtBar = false; kyLoopBars = 0; kyLoopPhase = 0;
 }
 
 void kyLoopResync();   // below
@@ -783,23 +789,20 @@ static void kyRecEvent(bool on, uint8_t p) {
   if (kyLoopState == KYL_READY) {
     if (!on) return;
     if (!seq.running) kyStartClock();                          // stopped since REC was tapped
-    // First key: bar 1 = the nearest bar line. In the last beat of a bar it
-    // counts as a pickup into the NEXT bar.
+    // First key = step 1 of the loop (6.4). Its place in the bar is kept
+    // as kyLoopPhase so the loop restarts in the same place in the bar.
     const int32_t a = kyNowAbs();
-    int32_t bar = a / 16;
-    if ((a % 16) >= 16 - KY_PICKUP) bar++;
-    kyLoopOrigin = (uint16_t)(bar * 16);
+    kyLoopOrigin = (uint16_t)a;
+    kyLoopPhase  = (uint8_t)(a & 15);
     kyOriginSet = true;
     kyLoopState = KYL_REC; kyLoopDirty = true; kyFuncDirty = true;
   }
   if (kyLoopState == KYL_REC) {
     const int32_t rel = kyNowAbs() - (int32_t)kyLoopOrigin;
-    if (rel < 0) {                                             // pickup before bar 1
-      if (rel >= -KY_PICKUP) { const uint8_t k = KY_PICKUP + rel; if (on) kyPickOn[k] |= bit; else kyPickOff[k] |= bit; }
-      return;
-    }
+    // rel < 0 only when the first key rounded UP to the next 16th and a
+    // second key in the same instant rounded down: same step.
     if (rel >= KY_LOOP_MAX) return;
-    const uint8_t pos = (uint8_t)rel;
+    const uint8_t pos = (uint8_t)(rel < 0 ? 0 : rel);
     if (on) { kyLoopOnM[pos] |= bit; kyLoopOffM[pos] &= ~bit; kyRecLastOnPos[p] = pos; }
     else {
       uint8_t q = pos;
@@ -857,7 +860,7 @@ void kyLoopResync() {
   kyClkArmed = false; kyClock = 0;
   kyLoopReleaseOwned();
   if (kyLoopState == KYL_OD) kyLoopState = KYL_PLAY;
-  if (kyLoopHasData()) kyLoopOrigin = 0;
+  if (kyLoopHasData()) kyLoopOrigin = kyLoopPhase;   // top of the loop at its own place in bar 1
   memset(kyRecMark, 0, sizeof kyRecMark);
   kyLoopDirty = true; kyPosDirty = true;
 }
@@ -891,7 +894,7 @@ static void kyLoopPlayStop() {               // pad 9
     // (acid/drums playing) bar 1 lands on the next bar line, so it comes
     // back in time; if not, starting the clock begins at bar 1 straight away.
     if (seq.running && kyClkArmed) {
-      kyLoopOrigin = (uint16_t)(((kyClock / 16) + 1) * 16);
+      kyLoopOrigin = (uint16_t)(((kyClock / 16) + 1) * 16 + kyLoopPhase);
       kyLoopState = KYL_PLAY;
     } else { kyLoopState = KYL_PLAY; kyStartClock(); }
   }
@@ -1010,7 +1013,8 @@ void kySlotFill(KySlot& b) {
   b.sound = kySound; b.mode = kyChordMode; b.oct = kyOct; b.voicing = kyVoicing; b.latch = kyLatch;
   b.atk = kyAtk; b.rel = kyEnvLen; b.lvl = kyEcho; b.cond = (uint8_t)(kyLoopCond | 0x80);
   if (kyLoopHasData()) {
-    b.bars = kyLoopBars; b.playing = kyLoopAudible() ? 1 : 0;
+    b.bars = (uint8_t)(kyLoopBars | (kyLoopPhase << 4));   // 6.4: bits 4-7 = phase (old saves: 0)
+    b.playing = kyLoopAudible() ? 1 : 0;
     memcpy(b.onM, kyLoopOnM, sizeof b.onM); memcpy(b.offM, kyLoopOffM, sizeof b.offM);
   }
 }
@@ -1052,13 +1056,14 @@ void kySlotApply(const KySlot& b) {
   kyVoicing = b.voicing % 3; kyLatch = b.latch != 0;
   kyAtk = b.atk; kyEnvLen = b.rel; kyEcho = (b.cond & 0x80) ? b.lvl : 0; kyLoopCond = b.cond & 3;   // bit 7: lvl = ECHO (6.4+)
   kyLoopClearData();
-  if (b.bars >= 1 && b.bars <= 4) {
+  if ((b.bars & 15) >= 1 && (b.bars & 15) <= 4) {
     memcpy(kyLoopOnM, b.onM, sizeof kyLoopOnM); memcpy(kyLoopOffM, b.offM, sizeof kyLoopOffM);
-    kyLoopBars = b.bars;
+    kyLoopBars  = b.bars & 15;
+    kyLoopPhase = b.bars >> 4;
     kyLoopState = b.playing ? KYL_PLAY : KYL_STOP;
     // In time with what's already running: bar 1 on the next bar line.
     // (If the clock is about to START, kyLoopResync() puts bar 1 at its top.)
-    kyLoopOrigin = (seq.running && kyClkArmed) ? (uint16_t)(((kyClock / 16) + 1) * 16) : 0;
+    kyLoopOrigin = (seq.running && kyClkArmed) ? (uint16_t)(((kyClock / 16) + 1) * 16 + kyLoopPhase) : kyLoopPhase;
   } else kyLoopState = KYL_EMPTY;
   kyPrevN = 0;
   kyRecalc(); kyRefreshLabels(true);
