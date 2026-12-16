@@ -68,6 +68,8 @@ extern bool undoSwapDo();   // UNDO, pads 7+8+1 (main sketch)
 extern bool     mixEditMode;   // MIX EDIT borrows CUT/RES/DECAY — suspend drum pot edits
 extern uint16_t mixDriftGainQ8;
 extern uint16_t mixDrumGainQ8;
+extern uint16_t mixKeysGainQ8;   // 6.4 MIX page (KEYS / SFX levels and mutes)
+extern uint16_t mixSfxGainQ8;
 // DRIFT (second synth voice) lives on THIS output — GP2 — additively
 // summed with drums below (bmFillDrumBufferTo()), blended against acid on
 // GP15 at the PCB's shared audio node by the physical mix pot. It briefly
@@ -2652,10 +2654,18 @@ static void bmFillDrumBufferTo(uint32_t targetQueued){
     mix += drift;
     // KEYS (Keys.ino) — third synth, live-played. Same bus, ahead of the
     // limiter. Returns 0 at the cost of a few branches when nothing sounds.
-    mix += kyRenderSample();
+    {
+      int32_t k = kyRenderSample();
+      if (mixKeysGainQ8 != 256) k = (k * (int32_t)mixKeysGainQ8) >> 8;   // MIX page level / mute
+      mix += k;
+    }
     // SFX (SFX.ino) — fourth synth, live-played. Same bus, ahead of the
     // soft clip. Returns 0 cheaply when nothing sounds and echo is off.
-    mix += sfxRenderSample();
+    {
+      int32_t s = sfxRenderSample();
+      if (mixSfxGainQ8 != 256) s = (s * (int32_t)mixSfxGainQ8) >> 8;     // MIX page level / mute
+      mix += s;
+    }
 
     // Final stage: memoryless soft clip (busSoftClip, main sketch) — catches
     // coincident peaks without pumping, and can't exceed int16.

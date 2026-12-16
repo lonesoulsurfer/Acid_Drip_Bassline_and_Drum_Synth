@@ -1,6 +1,6 @@
 /*
  * =====================================================================
- *        Acid Drip 6.3 — RP2040 groovebox: ACID + DRIFT + KEYS + SFX + DRUMS
+ *        Acid Drip 6.4 — RP2040 groovebox: ACID + DRIFT + KEYS + SFX + DRUMS
  *        Acid synthesis engine ported from reference "Badass Bass"
  * =====================================================================
  *
@@ -45,7 +45,8 @@
  *   9+10      DRUMS screen (and back)
  *   11+12     hold: synth screens ACID -> DRIFT -> KEYS -> SFX -> ACID
  *   13+14     press together: pattern CHAINING (pads 3-6 build the chain)
- *   15+16     MIX EDIT: CUT = acid level, RES = DRIFT, DCY = drums
+ *   15+16     MIX page: pads 1-5 pick DRUMS / ACID / DRIFT / KEYS / SFX,
+ *             CUT sets its level; pads 9-13 mute the same five
  *   9+11+13+15 hold 1 s: Acid Walks (hidden bank of 8 classic-acid patterns)
  *
  * FUNC MODE (7+8) — bottom row picks the page, top row pads 1-8 choose:
@@ -131,7 +132,7 @@ struct SessionBlock;
 // Same reason for these: the IDE's auto-prototypes for functions taking them by
 // reference (patchFill/Apply, mixFill/Apply, filterFill/Apply, liveBuild, and
 // the drum/KEYS fill/apply in the other tabs) land above their definitions.
-struct Patch; struct MixSettings; struct FilterSettings; struct LiveBlock;
+struct Patch; struct MixSettings; struct MixExtra; struct FilterSettings; struct LiveBlock;
 struct Ch2SettingsX; struct Ch2AutoX; struct UndoSnap;
 // UNDO (pads 7+8+1) — defined after sessionService(), used earlier by the loads.
 void undoCapture(); void undoMark(); bool undoSwapDo();
@@ -258,6 +259,7 @@ extern void   sfxInit();
 extern void   sfxEnter();
 extern void   sfxUpdateControl();
 extern void   sfxDoDraw();
+extern void   kyEchoService();  // KEYS echo (Keys.ino)
 extern void   sfxService();     // SFX — every control tick, any screen (tempo -> sync/echo)
 extern void   sfxResetAll();
 extern void   sfxStepHook();    // SFX drum grid — every sequencer step
@@ -516,7 +518,13 @@ bool     gPotCtxReArm = false;
 // "never gets loud / feels reversed" pot. Software can't make a full-scale
 // 8-bit pin louder; it can only stop making it quieter.
 #define MIX_UNITY_ACID  255
-uint8_t  mixAcidLevel  = MIX_UNITY_ACID;   // 0-255 raw pot position — persisted/displayed as-is
+// 6.4: mixAcidLevel is acid's DRIVE now (the old ACID bar, saved in the same
+// place, so an existing setup keeps its sound). 255 = clean (no drive); lower
+// = the old bar's "lower" = more drive. The MIX page shows it upside down
+// (A.DRV, CW = more drive). mixAcidVol is acid's real volume (pad 2).
+uint8_t  mixAcidLevel  = MIX_UNITY_ACID;
+uint8_t  mixAcidVol    = 255;
+uint16_t gAcidDriveQ8  = 256;   // from mixAcidLevel; 256 = clean, never 0
 uint8_t  mixDriftLevel = MIX_UNITY;
 uint8_t  mixDrumLevel  = MIX_UNITY;
 // Derived Q8 gain constants actually applied at audio rate (256 = unity).
@@ -525,6 +533,33 @@ uint8_t  mixDrumLevel  = MIX_UNITY;
 uint16_t mixAcidGainQ8  = 256;
 uint16_t mixDriftGainQ8 = 256;
 uint16_t mixDrumGainQ8  = 256;
+// 6.4 MIX page: one level per engine (pads 1-5 pick it, CUT sets it) and a
+// mute per engine (pads 9-13). Order on the page: DRUMS ACID DRIFT KEYS SFX.
+#define MIXE_DRUM  0
+#define MIXE_ACID  1
+#define MIXE_DRIFT 2
+#define MIXE_KEYS  3
+#define MIXE_SFX   4
+#define MIXE_N     5          // engines (levels + mutes)
+#define MIXE_DRV   5          // 6th MIX column: acid DRIVE (pad 6), no mute
+#define MIXP_COLS  6
+uint8_t  mixKeysLevel = MIX_UNITY;
+uint8_t  mixSfxLevel  = MIX_UNITY;
+uint16_t mixKeysGainQ8 = 256;
+uint16_t mixSfxGainQ8  = 256;
+volatile uint8_t mixMuteMask = 0;   // bit = MIXE_*; RAM only (clear at power-on)
+uint8_t  mixSel = MIXE_DRUM;        // engine CUT sets on the MIX page
+bool     pMixEat[16] = {false};      // pad pressed on the MIX page: its release does nothing
+static uint8_t* mixLevelPtr(uint8_t e) {
+  switch (e) {
+    case MIXE_DRUM:  return &mixDrumLevel;
+    case MIXE_ACID:  return &mixAcidVol;
+    case MIXE_DRV:   return &mixAcidLevel;
+    case MIXE_DRIFT: return &mixDriftLevel;
+    case MIXE_KEYS:  return &mixKeysLevel;
+    default:         return &mixSfxLevel;
+  }
+}
 // SQUARE-LAW taper below unity, linear boost above it.
 //
 // These were linear in amplitude, which is a poor fader law because
@@ -554,9 +589,13 @@ static uint16_t mixGainFor(uint8_t level, uint8_t unity, float maxDb) {
   return (uint16_t)((norm * norm) >> 8);                           // square law
 }
 void recomputeMixGains() {
-  mixAcidGainQ8  = mixGainFor(mixAcidLevel,  MIX_UNITY_ACID, 0.0f);   // attenuate-only
-  mixDriftGainQ8 = mixGainFor(mixDriftLevel, MIX_UNITY, MIX_MAX_DB_BUS);
-  mixDrumGainQ8  = mixGainFor(mixDrumLevel,  MIX_UNITY, MIX_MAX_DB_BUS);
+  const uint8_t mm = mixMuteMask;   // a muted engine gets gain 0
+  mixAcidGainQ8  = (mm & (1 << MIXE_ACID))  ? 0 : mixGainFor(mixAcidVol,    MIX_UNITY_ACID, 0.0f);   // real volume, attenuate-only
+  { uint16_t g = mixGainFor(mixAcidLevel, MIX_UNITY_ACID, 0.0f); gAcidDriveQ8 = g ? g : 1; }   // DRIVE (exactly the old bar's maths)
+  mixDriftGainQ8 = (mm & (1 << MIXE_DRIFT)) ? 0 : mixGainFor(mixDriftLevel, MIX_UNITY, MIX_MAX_DB_BUS);
+  mixDrumGainQ8  = (mm & (1 << MIXE_DRUM))  ? 0 : mixGainFor(mixDrumLevel,  MIX_UNITY, MIX_MAX_DB_BUS);
+  mixKeysGainQ8  = (mm & (1 << MIXE_KEYS))  ? 0 : mixGainFor(mixKeysLevel,  MIX_UNITY, MIX_MAX_DB_BUS);
+  mixSfxGainQ8   = (mm & (1 << MIXE_SFX))   ? 0 : mixGainFor(mixSfxLevel,   MIX_UNITY, MIX_MAX_DB_BUS);
 }
 
 // ── BUS LIMITER ─────────────────────────────────────────────────────
@@ -1473,6 +1512,18 @@ struct MixSettings {
   uint8_t drumLevel;
 };
 #define MIX_SETTINGS_SIZE ((int)sizeof(MixSettings))
+// 6.4: KEYS and SFX levels. A separate block right after MixSettings (and at
+// the END of LiveBlock), so the older blocks keep their exact layout.
+#define MIXX_VALID 0xA8   // 0xA7 = 3-byte test block (no acidVol): reset to defaults
+#define MIXX_ADDR  (MIX_ADDR + 4)
+struct MixExtra {
+  uint8_t valid;
+  uint8_t keysLevel;
+  uint8_t acidVol;
+  uint8_t sfxLevel;
+};
+static_assert(sizeof(MixSettings) == 4, "MixSettings layout changed - MIXX_ADDR and LiveBlock depend on it");
+static_assert(MIXX_ADDR + sizeof(MixExtra) <= 1024, "MixExtra overlaps BM_CUSTOM_ADDR (1024)");
 static_assert(MIX_ADDR + sizeof(MixSettings) <= EEPROM_SIZE, "MixSettings overruns EEPROM");
 static_assert(MIX_ADDR + sizeof(MixSettings) <= 1024, "MixSettings overlaps BM_CUSTOM_ADDR (1024)");
 // Acid patches + accent + legacy ch2 block end EXACTLY at 256, where the drum
@@ -4307,10 +4358,21 @@ void mixApply(const MixSettings& m) {
   mixAcidLevel = m.acidLevel; mixDriftLevel = m.driftLevel; mixDrumLevel = m.drumLevel;
   recomputeMixGains();
 }
+void mixxFill(MixExtra& x) {
+  memset(&x, 0, sizeof x);
+  x.valid = MIXX_VALID; x.keysLevel = mixKeysLevel; x.sfxLevel = mixSfxLevel; x.acidVol = mixAcidVol;
+}
+void mixxApply(const MixExtra& x) {   // older saves: no block -> KEYS/SFX at unity
+  if (x.valid != MIXX_VALID) return;
+  mixKeysLevel = x.keysLevel; mixSfxLevel = x.sfxLevel; mixAcidVol = x.acidVol;
+  recomputeMixGains();
+}
 void saveMixSettings() {
   MixSettings m;
   mixFill(m);
   EEPROM.put(MIX_ADDR, m);
+  MixExtra x; mixxFill(x);
+  EEPROM.put(MIXX_ADDR, x);
   saveCommit = true; gSaveReqMs = millis();
 }
 
@@ -4326,6 +4388,7 @@ void loadMixSettings() {
                 : (uint8_t)(((uint16_t)m.acidLevel * 255U + MIX_UNITY / 2) / MIX_UNITY);
     m.valid = MIX_VALID;
   }
+  { MixExtra x; EEPROM.get(MIXX_ADDR, x); mixxApply(x); }
   if (m.valid != MIX_VALID) return;  // no saved settings — keep defaults (unity)
   mixAcidLevel  = m.acidLevel;
   mixDriftLevel = m.driftLevel;
@@ -4409,6 +4472,7 @@ struct LiveBlock {
   FilterSettings filt;
   uint8_t bm[LIVE_BM_N];
   uint8_t ky[LIVE_KY_N];
+  MixExtra mixx;          // 6.4 — at the END so older LIVE blocks keep their layout
 };
 static_assert(LIVE_ADDR + sizeof(LiveBlock) <= EEPROM_SIZE, "LIVE overruns EEPROM_SIZE");
 // SFX screen settings (SFX.ino) — 16 bytes in the free tail after LIVE
@@ -4433,6 +4497,7 @@ static void liveBuild(LiveBlock& L) {
   patchFill(L.acid);
   L.acid.rrMode &= (uint8_t)~PATCH_PLAYING_BIT;   // play state not kept (see above)
   mixFill(L.mix);
+  mixxFill(L.mixx);
   filterFill(L.filt);
   bmLiveGet(L.bm); kyLiveGet(L.ky);
 }
@@ -4444,6 +4509,7 @@ void sessionLoad() {                   // setup(): AFTER bmInit() + kyInit() (+ 
     bmStoredTempo = (float)seq.tempo;
     kyLiveSet(L.ky);
     mixApply(L.mix);
+    mixxApply(L.mixx);
     filterApply(L.filt);
     syncSelFrom(L.filt);
   } else {                             // first boot after the update: the old SESSION block
@@ -4517,6 +4583,7 @@ static void undoApply(const UndoSnap& u) {
   bmStoredTempo = (float)seq.tempo;
   kyLiveSet(u.live.ky);
   mixApply(u.live.mix);
+  mixxApply(u.live.mixx);
   filterApply(u.live.filt);
   ch2PatchApply(u.ch2, u.ch2x);
   memcpy(ch2AutoHi, u.ch2hi, sizeof ch2AutoHi);   // after ch2PatchApply (it rebuilds this from the 4 bars)
@@ -6380,6 +6447,71 @@ void drawFXAssign() {
 // DISPLAY — SAVE / LOAD OVERLAY
 // =====================================================================
 
+// ── 6.4 MIX PAGE ─────────────────────────────────────────────────────────
+// Five vertical bars: DRUMS ACID DRIFT KEYS SFX (pads 1-5 pick, 9-13 mute).
+// A white tick marks each engine's normal level (unity): 2/3 up for most,
+// the top for ACID (acid can only be turned down).
+#define MIXP_BX0   10
+#define MIXP_COLW  50
+#define MIXP_BW    26
+#define MIXP_BTOP  56
+#define MIXP_BH    124
+static void drawMixColumn(uint8_t e, bool full) {
+  static int16_t  prevH[MIXP_COLS] = {-1,-1,-1,-1,-1,-1};
+  static uint8_t  prevState[MIXP_COLS] = {255,255,255,255,255,255};
+  static const char* const NM[MIXP_COLS] = {"DRUMS","ACID","DRIFT","KEYS","SFX","A.DRV"};
+  const int x = MIXP_BX0 + e * MIXP_COLW;
+  const int bx = x + (MIXP_COLW - MIXP_BW) / 2;
+  const bool sel = (mixSel == e);
+  const bool drv = (e == MIXE_DRV);
+  const bool mute = !drv && ((mixMuteMask >> e) & 1);
+  const uint8_t lvl = drv ? (uint8_t)(255 - mixAcidLevel) : *mixLevelPtr(e);   // A.DRV shown as amount
+  const int16_t h = (int16_t)((int)lvl * (MIXP_BH - 2) / 255);
+  const uint8_t state = (uint8_t)((sel ? 1 : 0) | (mute ? 2 : 0) | ((sel && mixPotLive[0]) ? 4 : 0));
+  if (!full && h == prevH[e] && state == prevState[e]) return;
+  bmFillDrumBuffer();
+  if (full || state != prevState[e]) {
+    tft.fillRect(x, MIXP_BTOP - 30, MIXP_COLW, 28, C_BG);
+    tft.setTextSize(1);
+    tft.setTextColor(sel ? C_AMB : C_WHT);
+    tft.setCursor(x + (MIXP_COLW - (int)strlen(NM[e]) * 6) / 2, MIXP_BTOP - 26);
+    tft.print(NM[e]);
+    tft.setTextColor(C_DGR);
+    tft.setCursor(x + MIXP_COLW / 2 - 3, MIXP_BTOP - 14);
+    tft.print(e + 1);                                   // its pad
+    tft.drawRect(bx - 2, MIXP_BTOP - 2, MIXP_BW + 4, MIXP_BH + 4, sel ? C_AMB : C_BG);
+    tft.drawRect(bx, MIXP_BTOP, MIXP_BW, MIXP_BH, C_DGR);
+    tft.fillRect(x, MIXP_BTOP + MIXP_BH + 4, MIXP_COLW, 24, C_BG);
+    tft.setTextColor(mute ? C_RED : C_DGR);
+    tft.setCursor(x + MIXP_COLW / 2 - 12, MIXP_BTOP + MIXP_BH + 8);
+    tft.print(mute ? "MUTE" : "    ");
+    tft.setTextColor(C_DGR);
+    tft.setCursor(x + MIXP_COLW / 2 - 6, MIXP_BTOP + MIXP_BH + 18);
+    if (!drv) tft.print(e + 9);                         // its mute pad (A.DRV has none)
+    prevH[e] = -1;
+  }
+  const uint16_t col = mute ? C_DGR : (sel ? (mixPotLive[0] ? C_AMB : C_AMBBR) : C_GRN);
+  const int inTop = MIXP_BTOP + 1, inH = MIXP_BH - 2;
+  if (inH - h > 0) tft.fillRect(bx + 1, inTop, MIXP_BW - 2, inH - h, C_BG);
+  if (h > 0)       tft.fillRect(bx + 1, inTop + inH - h, MIXP_BW - 2, h, col);
+  const uint8_t uni = (e == MIXE_ACID) ? MIX_UNITY_ACID : (drv ? 0 : MIX_UNITY);   // A.DRV: 0 = clean
+  const int uy = inTop + inH - (int)uni * inH / 255;
+  tft.drawFastHLine(bx - 8, uy, 5, C_WHT);              // unity tick, outside the bar
+  prevH[e] = h; prevState[e] = state;
+}
+void drawMixPage(bool full) {
+  if (full) {
+    bmFillScreenFed(C_BG);
+    tft.setTextSize(2); tft.setTextColor(C_AMB);
+    tft.setCursor(4, 4); tft.print("MIX");
+    tft.setTextSize(1); tft.setTextColor(C_WHT);
+    tft.setCursor(60, 4);  tft.print("PADS 1-6 PICK, CUT = LEVEL");
+    tft.setCursor(60, 14); tft.print("PADS 9-13 MUTE   15+16 EXIT");
+    bmFillDrumBuffer();
+  }
+  for (uint8_t e = 0; e < MIXP_COLS; e++) drawMixColumn(e, full);
+}
+
 void doDraw() {
   if (fxAssignMode) {
     if (ui.fullDirty) { ui.fullDirty=false; drawFXAssign(); return; }
@@ -6390,6 +6522,11 @@ void doDraw() {
   }
   if (chainMode) {
     if (ui.fullDirty) { ui.fullDirty=false; drawChainMode(); return; }
+    return;
+  }
+  if (mixEditMode) {   // 6.4 MIX page owns the screen
+    if (ui.fullDirty) { ui.fullDirty=false; ui.barDirty=false; drawMixPage(true); return; }
+    if (ui.barDirty)  { ui.barDirty=false;  drawMixPage(false); return; }
     return;
   }
   if (ui.fullDirty) { ui.fullDirty=false; drawMain(); return; }
@@ -7111,9 +7248,7 @@ void updateControl() {
       // Entering: snapshot the pots so none of them takes control until
       // it is actually moved. Keeps the saved mix intact on entry.
       mixPotSnap[0] = analogRead(POT_CUT);
-      mixPotSnap[1] = analogRead(POT_RES);
-      mixPotSnap[2] = analogRead(POT_DECAY);
-      mixPotLive[0] = mixPotLive[1] = mixPotLive[2] = false;
+      mixPotLive[0] = false;
     }
     ui.dirty=true; ui.fullDirty=true; ui.barDirty=true; ui.infoDirty=true;
   }
@@ -7145,6 +7280,7 @@ void updateControl() {
   bmUpdateControl();   // always tick drum clock regardless of mode
   kyService();         // KEYS ARP gates / stop handling — every screen (Keys.ino)
   sfxService();        // SFX tempo -> sync lengths / echo time — every screen (SFX.ino)
+  kyEchoService();     // KEYS echo time / amount — every screen (Keys.ino)
 
   // Glide and envelope always run regardless of mode — keeps acid sounding right
   // when playing simultaneously with drums
@@ -7261,20 +7397,19 @@ void updateControl() {
   // bmUpdateControl() suspends its own pad/pot handling while this is
   // active (see its guard) so the drum params don't move at the same time.
   if (mixEditMode) {
-    const int mRaw[3] = { analogRead(POT_CUT), analogRead(POT_RES), analogRead(POT_DECAY) };
-    uint8_t* const mLvl[3] = { &mixAcidLevel, &mixDriftLevel, &mixDrumLevel };
-    bool changed = false;
-    for (uint8_t L = 0; L < 3; L++) {
-      // Soft takeover: a pot is inert until moved past the threshold from
-      // where it sat on entry, then it stays live for the rest of the session.
-      if (!mixPotLive[L]) {
-        if (mixPotSnap[L] < 0 || abs(mRaw[L] - mixPotSnap[L]) > MIX_PICKUP_DELTA) mixPotLive[L] = true;
-        else continue;
-      }
-      uint8_t v = (uint8_t)(mRaw[L] >> 2);        // 0-1023 -> 0-255, CW increases on all three
-      if (*mLvl[L] != v) { *mLvl[L] = v; changed = true; }
+    // 6.4 MIX page: CUT sets the level of the engine picked with pads 1-5.
+    // Soft takeover per engine: picking an engine re-snaps CUT (mixPotSnap[0]),
+    // so its level only moves once CUT is turned.
+    const int mRaw = analogRead(POT_CUT);
+    if (!mixPotLive[0]) {
+      if (mixPotSnap[0] < 0 || abs(mRaw - mixPotSnap[0]) > MIX_PICKUP_DELTA) mixPotLive[0] = true;
     }
-    if (changed) { recomputeMixGains(); ui.barDirty = true; }
+    if (mixPotLive[0]) {
+      uint8_t* const lvl = mixLevelPtr(mixSel);
+      uint8_t v = (uint8_t)(mRaw >> 2);           // 0-1023 -> 0-255, CW = louder
+      if (mixSel == MIXE_DRV) v = 255 - v;        // A.DRV: CW = MORE drive (= the old bar lower)
+      if (*lvl != v) { *lvl = v; recomputeMixGains(); ui.barDirty = true; }
+    }
   }
 
   // SETTINGS owns the pots (same hoist-above-bmMode reasoning as MIX EDIT).
@@ -7624,6 +7759,26 @@ void updateControl() {
         pResSnap[i]=(int16_t)liveRes; pDcySnap[i]=(int16_t)liveDcy;
         pLastPotStep[i]=noteEditPotStep;
 
+        // 6.4 MIX page: pads 1-5 pick the engine CUT sets, pads 9-13 mute /
+        // unmute it (DRUMS ACID DRIFT KEYS SFX). Every pad is eaten here, so
+        // no step, chord or FUNC page reacts — except the 2nd pad of the
+        // 15+16 exit chord, which goes on to the chord check below.
+        if (mixEditMode && !((i==MIX_PAD_A && pState[MIX_PAD_B]) || (i==MIX_PAD_B && pState[MIX_PAD_A]))) {
+          pChord[i] = true; pMixEat[i] = true;
+          if (i < MIXP_COLS) {
+            if (mixSel != i) {
+              mixSel = i;
+              mixPotSnap[0] = analogRead(POT_CUT); mixPotLive[0] = false;   // pickup again
+            }
+            ui.barDirty = true;
+          } else if (i >= 8 && i < 8 + MIXE_N) {
+            mixMuteMask ^= (uint8_t)(1 << (i - 8));
+            recomputeMixGains();
+            ui.barDirty = true;
+          }
+          continue;
+        }
+
         // UNDO: pad 1 while 7+8 are held (ACID and DRIFT screens; the drum
         // screen has the same in BeatMachine2.ino). pChord eats pad 1's release,
         // so it does not also toggle step 1 or apply value 1 of a FUNC page.
@@ -7879,6 +8034,9 @@ void updateControl() {
 
       } else {
         // ── PAD RELEASED ───────────────────────────────────────────
+        // A pad pressed on the MIX page did its job on press: its release
+        // must not reach the chord handlers below (1+2 = PLAY / RESET ALL).
+        if (pMixEat[i]) { pMixEat[i] = false; pChord[i] = false; continue; }
         if (pChord[i]) {
           if ((i==PAD_PLAY_A || i==PAD_PLAY_B) && pChord[PAD_PLAY_A] && pChord[PAD_PLAY_B]) {
             uint32_t holdMs = now - max(pDown[PAD_PLAY_A], pDown[PAD_PLAY_B]);
@@ -8054,7 +8212,7 @@ void updateControl() {
     // Save = hold pad 3-6 for SAVE_HOLD_MS. Load = short tap.
     // saveSlotPending is latched on first press so releasing a FUNC pad mid-hold
     // doesn't abort a save already in progress.
-    if ((i==2||i==3||i==4||i==5) && pState[i] &&
+    if (!mixEditMode && (i==2||i==3||i==4||i==5) && pState[i] &&
         pState[PAD_FUNC_A] && pState[PAD_FUNC_B]) {
       uint8_t slot = i - 2;
       pChord[i] = true;
@@ -8116,7 +8274,7 @@ void updateControl() {
     // Dec 2026: 4 s hold from the LAST of the four pads (was 1 s from pad 3),
     // never while 7+8 are held (that is the save/load chord). Warning +
     // countdown from 1 s: see gClearPrompt.
-    if (i==2 && pState[2] && pState[3] && pState[4] && pState[5] &&
+    if (!mixEditMode && i==2 && pState[2] && pState[3] && pState[4] && pState[5] &&
         !(pState[PAD_FUNC_A] && pState[PAD_FUNC_B]) && !pLong[2] &&
         (now - max(max(pDown[2], pDown[3]), max(pDown[4], pDown[5]))) >= SLOT_CLEAR_HOLD_MS) {
       pLong[2] = true;
@@ -8510,14 +8668,27 @@ AudioOutput __not_in_flash_func(updateAudio)() {
   }
 
   // ACID (GP15). Deviation from silence in the 8-bit domain (±127).
-  int32_t dev = 0;
+  // 6.4 acid DRIVE + VOLUME. Mozzi 2 on the RP2040 runs PWM at 16 bits
+  // (PWMAudio) and from8Bit() expects a ZERO-CENTRED value, but this path
+  // has always sent 128 + d (0-255). So 128..255 wrap: the pin plays the
+  // byte as SIGNED. With the old ACID level turned down, d shrank toward 0,
+  // 128 + d hovered on the wrap point and the pin swung full scale on every
+  // zero crossing: a loud, square, driven acid. That sound is kept, on
+  // purpose, as DRIVE (A.DRV, pad 6 on the MIX page = mixAcidLevel, the same
+  // maths and the same saved value as the old bar). Then the REAL volume
+  // (pad 2 = mixAcidVol) scales what the pin plays around its true centre,
+  // so it really gets quieter. Volume full = byte-identical to 6.3 / the
+  // first 6.4 test at the same old bar setting.
+  int32_t dev = 0, devSync = 0;
   if (acidPlaying) {
-    int32_t d = (int32_t)computeAcidSample() - 128;             // deviation from silence
-    // MIX EDIT trim. Attenuate-only (gain <= 1.0, see MIX_UNITY_ACID), so
-    // it can't exceed the 8-bit range and needs no clipper. The soft clip
-    // that used to sit here is what made acid quieter above 2/3 travel.
-    if (mixAcidGainQ8 < 256) d = (d * (int32_t)mixAcidGainQ8) >> 8;
-    dev = d;
+    int32_t d = (int32_t)computeAcidSample() - 128;             // deviation from 128
+    if (gAcidDriveQ8 < 256) d = (d * (int32_t)gAcidDriveQ8) >> 8;   // DRIVE (old bar maths)
+    int32_t e = (int8_t)(uint8_t)constrain(128 + d, (int32_t)0, (int32_t)255);   // what the pin plays
+    if (mixAcidGainQ8 < 256) {                                  // VOLUME / mute
+      e = (e * (int32_t)mixAcidGainQ8) >> 8;
+      d = (d * (int32_t)mixAcidGainQ8) >> 8;
+    }
+    dev = e; devSync = d;
   }
 
   // NORMAL MODE: acid only, on the exact proven 8-bit path (byte-identical
@@ -8530,7 +8701,8 @@ AudioOutput __not_in_flash_func(updateAudio)() {
 #if BENCH_AUDIO_HEADROOM
     benchAudioExit(__benchT0);
 #endif
-    return MonoOutput::from8Bit((uint8_t)constrain(128 + dev, (int32_t)0, (int32_t)255));
+    if (!acidPlaying) return MonoOutput::from8Bit(128);         // idle: as 6.3
+    return MonoOutput::from8Bit((int16_t)dev);
   }
 
   // SYNC MODE, V5 BOARD ONLY: GP2 is the clock line, so DRIFT *and* drums
@@ -8561,8 +8733,11 @@ AudioOutput __not_in_flash_func(updateAudio)() {
   static uint32_t syncDrumLimG = 65536;                        // core-0-only: drums limited on their own
   drums = bmBusLimit(drums, syncDrumLimG);                     //   (so a kick can't duck acid/DRIFT/KEYS)
   int32_t keys  = kyRenderSample();                            // KEYS (Keys.ino)
-  keys += sfxRenderSample();                                   // SFX (SFX.ino)
-  int32_t sum = (dev << 8) + drift + drums + keys;             // 16-bit domain, centred 0
+  if (mixKeysGainQ8 != 256) keys = (keys * (int32_t)mixKeysGainQ8) >> 8;   // MIX page
+  int32_t sfx   = sfxRenderSample();                           // SFX (SFX.ino)
+  if (mixSfxGainQ8 != 256) sfx = (sfx * (int32_t)mixSfxGainQ8) >> 8;
+  keys += sfx;
+  int32_t sum = (devSync << 8) + drift + drums + keys;         // 16-bit domain, centred 0
   sum = busSoftClip(sum);                                      // memoryless — no pumping
 #if BENCH_AUDIO_HEADROOM
   benchAudioExit(__benchT0);
