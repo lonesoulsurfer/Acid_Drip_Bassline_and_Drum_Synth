@@ -2116,7 +2116,7 @@ uint8_t  ch2Amount       = 128;   // 0-255, generic live "character" knob via DC
 #define  CH2_NUM_SOUNDS 16
 const char* CH2_SND_NAMES[CH2_NUM_SOUNDS] = {
   "SUBSIN", "DTSQR", "FMBEL", "RINGM", "CLICK", "FOLDR", "PWM", "UNISN",
-  "SAW", "SUBDIV", "PLUK", "VOWEL", "ARPG", "GONG", "CRUSH", "GATE"
+  "SAW", "SUBDIV", "PLUK", "VOWEL", "ARPG", "GONG", "WOBBLE", "GATE"
 };
 // CH2_SND_NAMES index reference:
 //   0 SUBSIN — sub sine; ch2Amount blends in an octave-up sine (0 = pure
@@ -2148,7 +2148,8 @@ const char* CH2_SND_NAMES[CH2_NUM_SOUNDS] = {
 //              7.1:1 sheet metal). The index decays a quarter as fast as
 //              the amplitude and never reaches zero, so the metal partial
 //              genuinely outlasts the hit at every DCY setting
-//  14 CRUSH  — sample-and-hold decimation of the sine (time-domain lo-fi,
+//  14 WOBBLE — (6.4, replaced CRUSH) saw through an LFO-swept resonant lowpass, ch2Amount = wobble rate
+//     (old CRUSH note:) sample-and-hold decimation of the sine (time-domain lo-fi,
 //              vs FOLDR's amplitude-domain fold), ch2Amount sets hold length
 //  15 GATE   — amplitude chopped by a fast internal (non-harmonic) gate,
 //              ch2Amount sets the chop rate — stutter/tremolo texture
@@ -2174,8 +2175,8 @@ const char* CH2FUNCNAMES[8] = {"SND1","SND2","FOLW","ECHO","VERB","PATT","EVOL",
 // different on each: order matches ch2Sound 0-15, see CH2_SND_NAMES's
 // index reference above. Kept <=4 chars for the bar-label column.
 const char* CH2_AMT_LABELS[CH2_NUM_SOUNDS] = {
-  "SHMR","DTUN","IDX","MIX","CLK","FOLD","DUTY","DTUN",
-  "WDTH","ROOT","TONE","VOWL","SPD","METL","LOFI","CHOP"
+  "SHMR","DTUN","IDX","MIX","CLK","FOLD","MOD","DTUN",
+  "WDTH","ROOT","TONE","VOWL","SPD","METL","RATE","CHOP"
 };
 // PITCH MODES v2. Built around FOLW — it works because it is tied to the
 // notes acid actually plays — so six of the eight are FOLW plus one musical

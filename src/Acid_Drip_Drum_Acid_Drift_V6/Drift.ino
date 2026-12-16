@@ -123,15 +123,15 @@ static const int16_t __not_in_flash("audiotables") CH2_LVL_Q8[16][5] = {
   { 257,  325,  338,  260,  197},   //  3 RINGM
   { 257,  257,  257,  256,  256},   //  4 CLICK
   { 257,  245,  231,  229,  254},   //  5 FOLDR
-  { 177,  169,  169,  174,  191},   //  6 PWM
+  { 177,  177,  177,  177,  177},   //  6 PWM    (6.4 LFO PWM, re-matched by sim)
   { 256,  263,  307,  384,  459},   //  7 UNISN  (6.4 3 voices, re-matched by sim)
   { 282,  325,  371,  410,  440},   //  8 SAW
-  { 325,  324,  322,  315,  306},   //  9 SUBDIV
+  { 534,  503,  434,  423,  396},   //  9 SUBDIV (6.4 wider stack, re-matched by sim)
   { 764,  764,  764,  764,  764},   // 10 PLUK
   { 604,  688,  751,  764,  764},   // 11 VOWEL
   { 257,  256,  256,  250,  228},   // 12 ARPG
   { 254,  251,  250,  253,  252},   // 13 GONG
-  { 254,  273,  528,  764,  764},   // 14 CRUSH
+  { 240,  251,  269,  278,  281},   // 14 WOBBLE (6.4, replaced CRUSH; sim)
   { 257,  272,  296,  315,  332},   // 15 GATE
 };
 
@@ -267,17 +267,16 @@ int32_t __not_in_flash_func(ch2RenderSample)(){
             s16 = (int16_t)d;
             break;
           }
-          case 6: {  // PWM — envelope-swept duty. ch2AmtS sets the base
-                     // width (~12%..~62%); the envelope adds up to ~25%
-                     // on top, so every pulse opens wide at the attack
-                     // and narrows as it decays — the movement that makes
-                     // PWM PWM, per hit, no LFO state needed. Sum can
-                     // reach ~87% duty at max pot + full attack; duty
-                     // above 50% mirrors below, so extremes just thin
-                     // out symmetrically. No uint32 overflow: max thresh
-                     // 0x9F800000 + 0x3FFF0000 < 2^32.
-            uint32_t thresh = 0x20000000UL + ((uint32_t)ch2AmtS << 23)
-                            + ((uint32_t)(ch2Env >> 2) << 16);
+          case 6: {  // PWM — square with LFO-swept pulse width (6.4).
+                     // RES (AMT) sets depth AND speed together: 0 = a
+                     // plain 50% square, max = width swinging +-42%
+                     // around 50% at ~6 Hz. Was a fixed width (12-62%)
+                     // plus a small sweep on each hit, which was subtle.
+                     // LFO on ch2GatePhase (GATE's phase: only one engine
+                     // plays at a time, and it is reset on every note).
+            int32_t lfo = (int32_t)sinetable[ch2GatePhase >> 24] - 128;          // +-127
+            ch2GatePhase += (uint32_t)(16 + ((uint32_t)ch2AmtS * 80 >> 8)) * 16384UL;   // 1..6 Hz
+            uint32_t thresh = 0x80000000UL + (uint32_t)(lfo * (int32_t)ch2AmtS * 55700);   // max +-42%
             s16 = (ch2Phase < thresh) ? 127 : -128;
             break;
           }
@@ -329,32 +328,22 @@ int32_t __not_in_flash_func(ch2RenderSample)(){
             s16 = (int16_t)((v1 + v2) >> 1);
             break;
           }
-          case 9: {  // SUBDIV — TRUE sub-octave square, one octave below
-                     // the root: a divide-by-2 flip-flop (ch2SubDivFlip)
-                     // toggled each time ch2Phase wraps. NOT the same as
-                     // reading a lower phase bit — a bit off a free-running
-                     // counter is always a MULTIPLE of the fundamental,
-                     // never a sub-multiple, so a true divide-by-2 needs
-                     // this one bit of persistent state.
-                     //
-                     // The sub is the FOUNDATION and is always present;
-                     // ch2AmtS adds the root square on top (octaver-pedal
-                     // stack), it does NOT crossfade to it. The previous
-                     // version blended a sine against the sub, which meant
-                     // amount=0 was a bare sine — measurably IDENTICAL to
-                     // SUBSIN at its own zero (spectral correlation 1.00),
-                     // and still 0.98 at half travel. Two engines sharing
-                     // most of a knob's travel is why this didn't feel
-                     // distinct. Now amount=0 is a pure sub square, which
-                     // nothing else here produces.
-                     //
-                     // Levels: sub 92 + root max (72*255)>>9 = 35 → peak
-                     // 127, so the stack fills the sample range without
-                     // clipping into bmSoftClip on its own.
+          case 9: {  // SUBDIV — octaver stack on a TRUE sub-octave
+                     // square (divide-by-2 flip-flop, toggled on each
+                     // ch2Phase wrap). 6.4: RES (AMT) now sweeps a much
+                     // bigger range:
+                     //   0        pure sub square (1 octave down)
+                     //   0..half  root square fades in to near-equal level
+                     //   half..max octave-up square added on top
+                     // Before, the root only reached 35 of 127 against a
+                     // sub of 92, so RES was hard to hear.
             if (ch2Phase < ch2PhaseInc) ch2SubDivFlip ^= 1;
-            int16_t sub  = ch2SubDivFlip ? 92 : -92;
-            int16_t root = (ch2Phase < 0x80000000UL) ? 72 : -72;
-            s16 = (int16_t)(sub + (((int32_t)root * ch2AmtS) >> 9));
+            int16_t sub  = ch2SubDivFlip ? 56 : -56;
+            int16_t root = (ch2Phase < 0x80000000UL) ? 40 : -40;
+            int16_t oct  = ((uint32_t)(ch2Phase << 1) < 0x80000000UL) ? 31 : -31;
+            uint8_t a1 = ch2AmtS < 128 ? ch2AmtS : 128;
+            uint8_t a2 = ch2AmtS > 128 ? (uint8_t)(ch2AmtS - 128) : 0;
+            s16 = (int16_t)(sub + (((int32_t)root * a1) >> 7) + ((int32_t)oct * a2) / 127);
             break;
           }
           case 10: {  // PLUK — Karplus-Strong plucked string (replaced NOIZ).
@@ -533,30 +522,28 @@ int32_t __not_in_flash_func(ch2RenderSample)(){
             if (ch2GongIdx < 0x8000) ch2GongIdx = 0x8000;                // never a pure sine
             break;
           }
-          case 14: {  // CRUSH — lo-fi on BOTH axes at once: sample-rate
-                      // decimation (hold) and bit-depth reduction (mask).
-                      // ch2AmtS drives them together, 8192Hz/7-bit up to
-                      // ~500Hz/4-bit.
-                      //
-                      // The old version held "1 + (ch2AmtS >> 5)" samples,
-                      // so at amount 0 it held exactly 1 — no decimation at
-                      // all, i.e. a clean sine, measured at correlation 1.00
-                      // with SUBSIN. Same dead-bottom-of-the-knob problem
-                      // SUBDIV had. The minimum is now 2, so every position
-                      // is audibly crushed and the knob controls how much,
-                      // not whether. Adding bit-depth alongside rate is what
-                      // separates this from a plain downsample: the two
-                      // artefacts sound different and stacking them is the
-                      // recognisable "crushed" character.
-            if (ch2CrushCtr == 0) {
-              int16_t v  = (int16_t)sinetable[ch2Phase >> 24] - 128;
-              uint8_t sh = (uint8_t)(1 + (ch2AmtS >> 6));   // discard 1-4 low bits
-              ch2CrushHold = (int16_t)((v >> sh) << sh);
-              ch2CrushCtr  = (uint8_t)(2 + (ch2AmtS >> 3)); // hold 2-33 samples
-            } else {
-              ch2CrushCtr--;
-            }
-            s16 = ch2CrushHold;
+          case 14: {  // WOBBLE (6.4, replaced CRUSH) — wobble bass: a saw
+                      // through a resonant 2-pole lowpass (Chamberlin
+                      // state-variable filter) whose cutoff an LFO sweeps
+                      // ~100 Hz .. ~1.8 kHz. RES (AMT) = wobble rate,
+                      // 1..12 Hz, square law (slow, fine control low).
+                      // The LFO starts closed on every note (phase reset
+                      // in ch2ApplyStaged, +3/4 cycle here), so each hit
+                      // opens with the "wub". Shares ch2GatePhase with
+                      // GATE and PWM (one engine at a time).
+                      // Q12 maths: f = 2 sin(pi fc / fs), damping 1200
+                      // (Q ~3.4). f stays below 0.7, stable at this Q.
+            static int32_t wbLow = 0, wbBand = 0;
+            uint8_t  u  = sinetable[(ch2GatePhase + 0xC0000000UL) >> 24];       // 0..255, starts at the bottom
+            ch2GatePhase += (uint32_t)(16 + ((uint32_t)ch2AmtS * ch2AmtS * 176UL) / 65025UL) * 16384UL;
+            int32_t  fq = 157 + (int32_t)(((uint32_t)u * u * 2668UL) >> 16);
+            int32_t  x  = ((int32_t)(ch2Phase >> 24) - 128) << 4;
+            wbLow += (fq * wbBand) >> 12;
+            int32_t  hp = x - wbLow - ((1200 * wbBand) >> 12);
+            wbBand += (fq * hp) >> 12;
+            wbLow  = constrain(wbLow,  (int32_t)-32000, (int32_t)32000);
+            wbBand = constrain(wbBand, (int32_t)-32000, (int32_t)32000);
+            s16 = (int16_t)constrain(wbLow >> 4, (int32_t)-128, (int32_t)127);
             break;
           }
           case 15: {  // GATE — rhythmic amplitude chop at 4-40 Hz, on its
