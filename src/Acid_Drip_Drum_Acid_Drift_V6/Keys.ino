@@ -174,6 +174,28 @@ static uint16_t kyClock = 0; static bool kyClkArmed = false;
 static uint16_t kyLoopOrigin = 0;
 static uint8_t  kyLoopPhase  = 0;          // 6.4: 16th within the bar where the loop's step 1 sits (0-15)
 static uint32_t kyStepUs = 0;
+static uint32_t kyStepT  = 0;      // 6.4: IDEAL time of the last step (gStepTimeUs), for key quantising
+extern volatile uint32_t gStepTimeUs;
+#ifndef AUD_LAT_US
+#define AUD_LAT_US 50000UL         // same as BeatMachine2.ino (GP2 output latency)
+#endif
+// 6.4 KEY QUANTISE FIX. Every GP2 sound (drums, DRIFT, KEYS) leaves the
+// jack AUD_LAT_US (50 ms) after its step's ideal time. You play along with
+// what you HEAR, so a key "on the beat" arrives ~50 ms after that step's
+// time. The old rounding compared the press with the step time directly:
+// 50 ms is most of half a 16th (62 ms at 120 BPM, 54 ms at 140), so keys
+// played on the beat were often recorded one 16th LATE — the loop then
+// sounded out against drums and DRIFT. Now the latency comes off first.
+// Returns how many steps from the current one (kyClock / kyLoopPos) the
+// key belongs to: -1, 0 or +1 (rarely more at very fast tempos).
+static int8_t kyKeyStepOffset() {
+  if (!seq.interval) return 0;
+  const int32_t d  = (int32_t)(micros() - AUD_LAT_US - kyStepT);       // vs the HEARD step
+  const int32_t iv = (int32_t)seq.interval;
+  int32_t k = (d >= 0) ? (d + iv / 2) / iv : -((-d + iv / 2 - 1) / iv);   // round to nearest
+  if (k < -2) k = -2; if (k > 2) k = 2;
+  return (int8_t)k;
+}
 static bool     kyFromLoop = false;        // actions below come from loop playback
 static int8_t   kyLoopHeldPad = -1;        // chord modes: chord the LOOP is sounding
 static uint8_t  kyLoopNoteMask = 0;        // NOTE mode: notes the LOOP is sounding
@@ -762,9 +784,8 @@ static void kyMaybeStopClock() {
 // Absolute step (in kyClock units) a sound made right now belongs to.
 static int32_t kyNowAbs() {
   if (!kyClkArmed) return 0;                                   // clock just (re)started
-  int32_t abs_ = kyClock;
-  if (seq.interval && (micros() - kyStepUs) * 2 >= seq.interval) abs_++;   // nearest 16th
-  return abs_;
+  int32_t abs_ = (int32_t)kyClock + kyKeyStepOffset();       // nearest HEARD 16th (6.4)
+  return abs_ < 0 ? 0 : abs_;
 }
 
 static void kyCloseLoop(uint8_t bars) {
@@ -814,7 +835,8 @@ static void kyRecEvent(bool on, uint8_t p) {
   if (kyLoopState == KYL_OD) {
     const uint8_t L = kyLoopSteps();
     uint8_t pos = kyLoopPos; bool fwd = false;
-    if (seq.interval && (micros() - kyStepUs) * 2 >= seq.interval) { pos = (pos + 1) % L; fwd = true; }
+    const int8_t k = kyKeyStepOffset();                          // nearest HEARD 16th (6.4)
+    pos = (uint8_t)(((int16_t)pos + k + 4 * L) % L); fwd = (k > 0);
     if (on) { kyLoopOnM[pos] |= bit; kyLoopOffM[pos] &= ~bit; if (fwd) kyRecMark[pos] |= bit; kyRecLastOnPos[p] = pos; }
     else {
       if (pos == kyRecLastOnPos[p] && (kyLoopOnM[pos] & bit)) pos = (pos + 1) % L;
@@ -915,7 +937,7 @@ bool kyClockNext(uint16_t* next) {
 
 // Every sequencer step (called from advanceStep(), any screen).
 void kyStepHook() {
-  kyStepUs = micros();
+  kyStepUs = micros(); kyStepT = gStepTimeUs;
   if (!kyClkArmed) {
     if (!gPatLoopStart) goto arp;        // wait for the riff's own beat 1 (first step of a PAT> cycle)
     kyClkArmed = true; kyClock = 0;
