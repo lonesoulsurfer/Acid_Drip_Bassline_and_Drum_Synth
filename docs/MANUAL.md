@@ -191,7 +191,7 @@ FUNC → pad 9. These settings change how the acid voice plays:
 |-----|---------|
 | 1 / 2 / 3 | Synth swing OFF / HALF / FULL. The synths follow the drum SWNG knob (OFF, half of it, or all of it). |
 | 4 | ENV: tap to switch CLASSIC (303 style) ↔ CLEAN. The tile shows the current one. |
-| 5 | TONE: tap to switch FOLD ↔ PURE. PURE is the clean, unfolded acid sound. FOLD is the folded, harsher sound of firmware 6.3 and older. New boards start in PURE; older saves load as FOLD. |
+| 5 | (not used) |
 | 6 | Accent sweep on or off: accents that come one after another build up, as on a 303 |
 | 7 | Accent strength LOW / MED / HIGH (each tap moves to the next) |
 | 8 | DRIVE: distortion into the filter, on or off |
