@@ -6,6 +6,8 @@ Each section is one firmware version. When the number in the `VERSION` file chan
 
 - **New MIX page** (pads 15+16): a level bar for each of the five engines. Pads 1-5 pick DRUMS, ACID, DRIFT, KEYS or SFX, and CUT sets its level. SFX has a level for the first time. MIX EDIT used to have only three levels (acid, DRIFT, drums).
 - **Mute:** on the MIX page, pads 9-13 mute or unmute the same five engines. Mutes are not saved.
+- **Acid MIX level fixed.** Turning acid down on the MIX page made it louder and harsher. The acid output was handed to the audio library in the wrong number format, so it wrapped around; the level now scales around the real centre.
+- **Acid TONE (MODE page, pad 5): FOLD or PURE.** PURE is the acid output without the wrap: cleaner and less folded. FOLD is the sound of 6.3 and older, unchanged. New boards start in PURE; saves from 6.3 load as FOLD. Pad 4 now switches the envelope CLASSIC ↔ CLEAN with one tap.
 - **KEYS:** the DCY pot is now **ECHO**, a dotted-8th echo in time with the tempo. The KEYS volume moved to the MIX page. Older saves load with the echo off, and with KEYS and SFX at the normal level.
 
 ## 6.3.0

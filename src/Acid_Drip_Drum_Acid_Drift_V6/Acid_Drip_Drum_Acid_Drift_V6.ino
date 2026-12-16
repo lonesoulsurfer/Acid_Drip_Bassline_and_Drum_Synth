@@ -51,7 +51,8 @@
  *
  * FUNC MODE (7+8) — bottom row picks the page, top row pads 1-8 choose:
  *   9  MODE   1-3 synth swing OFF/HALF/FULL (synths follow the drum SWNG
- *             knob), 4-5 acid env CLASSIC/CLEAN, 6 accent sweep on/off,
+ *             knob), 4 acid env CLASSIC <-> CLEAN, 5 acid tone FOLD <-> PURE,
+ *             6 accent sweep on/off,
  *             7 accent strength LOW/MED/HIGH, 8 DRIVE (into the filter)
  *   10 RIFF   OFF ROLL TALK FUNK MINI JUMP RAVE POLY
  *             OFF = back to the pattern you had before the first riff
@@ -123,9 +124,6 @@
 #define MOZZI_ANALOG_READ    MOZZI_ANALOG_READ_NONE
 #define MOZZI_AUDIO_PIN_1    15
 #define MOZZI_AUDIO_RATE     16384
-#ifndef ACID_OUT_CENTRED
-#define ACID_OUT_CENTRED 0   // 1 = textbook 128-centred acid output (changes the sound; see updateAudio)
-#endif
 #define MOZZI_CONTROL_RATE   256
 
 #include <Mozzi.h>
@@ -1073,8 +1071,13 @@ static int8_t    combBuf[256];   // comb delay line — SIGNED, pre-envelope (se
 //            silence. No thump, no clipped tails, real accent level, ~2x the
 //            usable headroom. Same decay timing either way.
 volatile bool    gAcidEnvClean = false;
+// 6.4 acid TONE (MODE page pad 5): PURE = the 128-centred output, FOLD = the
+// wrapped output every version up to 6.3 played (see updateAudio). New boards
+// start in PURE; saves from 6.3 and earlier load as FOLD (sound unchanged).
+volatile bool    gAcidOutPure  = true;
 #define ACID_ENV_CLASSIC_TAG 0xC0       // FilterSettings.envMode values (anything else = CLASSIC)
 #define ACID_ENV_CLEAN_TAG   0xC1
+// 6.4: envMode = 0xC0 | bit0 CLEAN | bit1 PURE. 0xC0/0xC1 (6.3 and older) = FOLD.
 #define ACID_CLEAN_K  360               // CLEAN gain: s*amp*K>>16 (amp 225 at a normal note) — measured to
                                         // match CLASSIC's audible (>60Hz) level; accents go ~3dB above
 volatile int16_t gCombFbQ8 = 0;         // comb feedback 0..243 (Q8), from the RES pot + accent
@@ -4394,7 +4397,7 @@ void filterFill(FilterSettings& f) {
   f.envCut   = gEnvCutNorm;
   f.decayDiv = gEnvDecayDiv;
   f.cutMax   = gHpCutMax;
-  f.envMode  = gAcidEnvClean ? ACID_ENV_CLEAN_TAG : ACID_ENV_CLASSIC_TAG;
+  f.envMode  = (uint8_t)(ACID_ENV_CLASSIC_TAG | (gAcidEnvClean ? 1 : 0) | (gAcidOutPure ? 2 : 0));
   f.synthSwing = (uint8_t)(0xD0 | (gSynthSwing % 3));
   f.modeBits   = (uint8_t)(0xE0 | (gAcidDriveOn ? 1 : 0) | (gAccSweepOn ? 0 : 2) | ((gAccentLvl % 3) << 2));
   f.syncSel    = (uint8_t)(0xB0 | (gSyncSel % 3));
@@ -4614,7 +4617,10 @@ void filterApply(const FilterSettings& f) {
   gEnvCutNorm  = constrain(f.envCut,   (int16_t)0,  (int16_t)255);
   gEnvDecayDiv = constrain(f.decayDiv, (int16_t)2,  (int16_t)20);
   gHpCutMax    = constrain(f.cutMax,   (int16_t)110, (int16_t)190);
-  gAcidEnvClean = (f.envMode == ACID_ENV_CLEAN_TAG);
+  if ((f.envMode & 0xFC) == ACID_ENV_CLASSIC_TAG) {
+    gAcidEnvClean = f.envMode & 1;
+    gAcidOutPure  = (f.envMode & 2) != 0;
+  } else { gAcidEnvClean = false; gAcidOutPure = false; }
   gSynthSwing   = ((f.synthSwing & 0xF0) == 0xD0 && (f.synthSwing & 0x0F) <= 2) ? (f.synthSwing & 0x0F) : 0;
   if ((f.modeBits & 0xF0) == 0xE0 && ((f.modeBits >> 2) & 3) <= 2) {
     gAcidDriveOn = f.modeBits & 1;  gAccSweepOn = !(f.modeBits & 2);  gAccentLvl = (f.modeBits >> 2) & 3;
@@ -4942,8 +4948,8 @@ void doFuncApply(uint8_t slot) {
     case FUNC_KEY: {   // now MODE (the old KEY transpose is below, unreachable)
       switch (slot) {
         case 0: case 1: case 2: gSynthSwing = (uint8_t)slot; break;
-        case 3: gAcidEnvClean = false; break;
-        case 4: gAcidEnvClean = true;  break;
+        case 3: gAcidEnvClean = !gAcidEnvClean; break;   // 6.4: ENV  CLASSIC <-> CLEAN
+        case 4: gAcidOutPure  = !gAcidOutPure;  break;   // 6.4: TONE FOLD <-> PURE
         case 5: gAccSweepOn = !gAccSweepOn; if (!gAccSweepOn) gAccSweep = 0; break;
         case 6: gAccentLvl = (uint8_t)((gAccentLvl + 1) % 3); break;
         case 7: gAcidDriveOn = !gAcidDriveOn; break;
@@ -5433,11 +5439,12 @@ void drawValStrip() {
   switch (funcSel) {
     case FUNC_KEY: {  // MODE: several tiles can be lit at once, labels show state
       static const char* const ACC_LBL[3] = {"ACC L", "ACC M", "ACC H"};
-      const char* lbl[8] = {"S:OFF", "S:HLF", "S:FUL", "CLASC", "CLEAN",
+      const char* lbl[8] = {"S:OFF", "S:HLF", "S:FUL",
+                            gAcidEnvClean ? "CLEAN" : "CLASC", gAcidOutPure ? "PURE" : "FOLD",
                             gAccSweepOn ? "SWP" : "swp", ACC_LBL[gAccentLvl % 3],
                             gAcidDriveOn ? "DRIVE" : "drive"};
       const bool on[8] = {gSynthSwing == 0, gSynthSwing == 1, gSynthSwing == 2,
-                          !gAcidEnvClean, gAcidEnvClean, gAccSweepOn,
+                          true, true, gAccSweepOn,   // 4/5 = two-way switches: always lit, label shows the state
                           gAccentLvl != 1, gAcidDriveOn};
       for (uint8_t t = 0; t < 8; t++) {
         bmFillDrumBuffer();  // one tile per iteration — keep GP2 fed
@@ -8671,18 +8678,15 @@ AudioOutput __not_in_flash_func(updateAudio)() {
   // signed value the pin plays, around its real centre (0). At full level
   // the output is byte-identical to 6.3 (from8Bit((int8_t)v) == the old
   // wrapped from8Bit(v)).
-  //   ACID_OUT_CENTRED 1 = the textbook path instead (128-centred, no wrap).
-  //   It changes the acid SOUND — test build only, for an A/B listen.
+  //   MODE pad 5 TONE picks it: FOLD = that wrapped sound, PURE = the
+  //   textbook 128-centred output (no wrap; cleaner, less folded).
   int32_t dev = 0;      // what the pin plays, signed 8-bit (normal path)
-  int32_t devSync = 0;  // 128-centred deviation (V5 sync path, as before)
+  int32_t devSync = 0;  // the same sample for the V5 sync path (16-bit sum)
   if (acidPlaying) {
     const uint8_t v = computeAcidSample();
-#if ACID_OUT_CENTRED
-    int32_t d = (int32_t)v - 128;
-#else
-    int32_t d = (int8_t)v;
-#endif
-    int32_t ds = (int32_t)v - 128;
+    // PURE: 128-centred (no wrap). FOLD: the signed byte the pin played up to 6.3.
+    int32_t d = gAcidOutPure ? ((int32_t)v - 128) : (int32_t)(int8_t)v;
+    int32_t ds = d;   // V5 sync path: same TONE
     if (mixAcidGainQ8 < 256) {                                  // MIX page level / mute
       d  = (d  * (int32_t)mixAcidGainQ8) >> 8;
       ds = (ds * (int32_t)mixAcidGainQ8) >> 8;
