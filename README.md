@@ -29,6 +29,8 @@ Acid Drip is a DIY groovebox with five instruments: a 16-step acid bassline synt
   <img src="docs/images/V6_front_panel_3D.png" width="60%" alt="V6 front panel (3D view)" />
 </p>
 
+To see how the controls line up, open the [V6 main board](https://ecadforge.app/?url=https%3A%2F%2Fgithub.com%2Flonesoulsurfer%2FAcid_Drip_Bassline_and_Drum_Synth%2Fblob%2Fmain%2Fhardware%2FV6%2FKiCad_PCB%2FAcid_Synth_6.kicad_pcb&view=pcb) and [V6 front panel](https://ecadforge.app/?url=https%3A%2F%2Fgithub.com%2Flonesoulsurfer%2FAcid_Drip_Bassline_and_Drum_Synth%2Fblob%2Fmain%2Fhardware%2FV6%2FFront_Panel%2FAcid_Synth_panel.kicad_pcb&view=pcb) side by side in your browser.
+
 ## Board versions
 
 | Board | Status | Files | Firmware |
